@@ -120,11 +120,21 @@ export function shutters(b, p, st, state = 'open') {
   const leaf = (xa, xb, za, ang, hingeX) => {
     b.push().translate(hingeX, 0, za);
     if (ang) b.rotateY(ang);
-    const a = xa - hingeX, c = xb - hingeX;
-    b.box(Math.min(a, c), y0 + 0.01, 0, Math.max(a, c), y1 - 0.01, t, slat, 'xXyYzZ');
-    // frame rails (slightly proud) so the leaf reads as a made object
-    const fr = { ...st, tint: st.tint.map((v) => v * 1.06) };
-    for (const yy of [y0 + 0.01, (y0 + y1) / 2 - 0.035, y1 - 0.08]) b.box(Math.min(a, c), yy, t, Math.max(a, c), yy + 0.07, t + 0.008, fr, 'yYZ');
+    const a = Math.min(xa, xb) - hingeX, c = Math.max(xa, xb) - hingeX, sw = 0.05;
+    const dark = { ...st, tint: st.tint.map((v) => v * 0.42) }, fr = { ...st, tint: st.tint.map((v) => v * 1.05), ts: 0.9 };
+    // backing + frame (stiles, three rails) + tilted louvre slats in the two panels
+    b.box(a, y0 + 0.01, 0, c, y1 - 0.01, t * 0.5, dark, 'xXyYzZ');
+    b.box(a, y0 + 0.01, t * 0.5, a + sw, y1 - 0.01, t + 0.01, fr, 'xXyYZ');
+    b.box(c - sw, y0 + 0.01, t * 0.5, c, y1 - 0.01, t + 0.01, fr, 'xXyYZ');
+    const ym = (y0 + y1) / 2, rails = [[y0 + 0.01, y0 + 0.09], [ym - 0.035, ym + 0.035], [y1 - 0.09, y1 - 0.01]];
+    for (const [ya, yb] of rails) b.box(a + sw, ya, t * 0.5, c - sw, yb, t + 0.01, fr, 'yYZ');
+    for (let k = 0; k < 2; k++) {
+      const ya = rails[k][1], yb = rails[k + 1][0], n = Math.max(1, Math.round((yb - ya) / 0.052)), dy = (yb - ya) / n;
+      for (let i = 0; i < n; i++) {
+        const y = ya + i * dy;
+        b.quad([a + sw, y, t + 0.006], [c - sw, y, t + 0.006], [c - sw, y + dy * 1.05, t * 0.5 + 0.002], [a + sw, y + dy * 1.05, t * 0.5 + 0.002], slat, null, [1.05, 1.05, 0.5, 0.5]);
+      }
+    }
     b.pop();
   };
   if (state === 'closed') {

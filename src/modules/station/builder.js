@@ -34,6 +34,29 @@ export class Builder {
     this.stack = [];
     this.lamps = [];       // { x, y, z, r, g, b, range, down }  baked into vertex light + glow sprites
     this.flip = false;     // true while the current matrix mirrors (negative determinant)
+    this.occluders = [];   // roofs that block the sky light for what stands below them (baked AO)
+  }
+
+  /** Register a roof rectangle (current frame, axis aligned) at height y: baked sky occlusion below it. */
+  occluder(x0, z0, x1, z1, y, k = 0.55) {
+    const a = this.world(x0, y, z0), c = this.world(x1, y, z1);
+    this.occluders.push({ x0: Math.min(a.x, c.x), x1: Math.max(a.x, c.x), z0: Math.min(a.z, c.z), z1: Math.max(a.z, c.z), y: a.y, k });
+  }
+
+  /** Fraction of the sky light reaching a world position (1 = open sky). */
+  skyVisibility(px, py, pz) {
+    let v = 1;
+    for (const o of this.occluders) {
+      const dy = o.y - py;
+      if (dy < 0.3) continue;
+      const m = Math.min(px - o.x0, o.x1 - px, pz - o.z0, o.z1 - pz);      // > 0 inside the footprint
+      const reach = Math.min(2.6, 0.35 + dy * 0.55);
+      if (m < -reach) continue;
+      let t = Math.min(1, Math.max(0, (m + reach) / (2 * reach)));
+      t = t * t * (3 - 2 * t);
+      v *= 1 - o.k * t;
+    }
+    return v;
   }
 
   bucket(name) {
@@ -424,12 +447,21 @@ export class Builder {
     const b = this.buckets.get(name);
     if (!b || !b.n) return null;
     const g = new THREE.BufferGeometry();
+    const lamp = light ? this.bakeLight(b) : null;
+    if (light && this.occluders.length) {
+      // sky occlusion darkens the albedo tint; the lamp light is compensated so that it is not dimmed too
+      for (let i = 0; i < b.n; i++) {
+        const v = this.skyVisibility(b.pos[i * 3], b.pos[i * 3 + 1], b.pos[i * 3 + 2]);
+        if (v > 0.999) continue;
+        for (let c = 0; c < 3; c++) { b.col[i * 3 + c] *= v; lamp[i * 3 + c] /= v; }
+      }
+    }
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nrm, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
     g.setAttribute('aMat', new THREE.Float32BufferAttribute(b.mat, 4));
-    if (light) g.setAttribute('aLamp', new THREE.BufferAttribute(this.bakeLight(b), 3));
+    if (light) g.setAttribute('aLamp', new THREE.BufferAttribute(lamp, 3));
     g.setIndex(b.n > 65535 ? new THREE.Uint32BufferAttribute(b.idx, 1) : new THREE.Uint16BufferAttribute(b.idx, 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;

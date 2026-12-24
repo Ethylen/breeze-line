@@ -7,15 +7,15 @@ import { hash2 } from '../../core/noise.js';
 // Moquette: short woven dashes in an offset brick layout, accent colours running in diagonals.
 // RGB = sRGB colour, A = pile height (used for bump). One tile covers MOQUETTE_TILE metres.
 // ------------------------------------------------------------------------------------------------
-export const MOQUETTE_TILE = 0.21;
+export const MOQUETTE_TILE = 0.15;
 
 export function makeMoquette(size) {
   const data = new Uint8Array(size * size * 4);
   const COLS = 12, ROWS = 24;                     // dashes per tile
   const cw = size / COLS, ch = size / ROWS;
   // palette (sRGB 0..255): deep petrol base tones + turquoise, sand and coral accents
-  const base = [[25, 62, 80], [30, 72, 92], [21, 54, 70], [34, 80, 99]];
-  const turquoise = [58, 142, 150], sand = [205, 172, 120], coral = [206, 96, 66], ground = [14, 34, 46];
+  const base = [[36, 82, 102], [42, 94, 116], [31, 72, 90], [47, 102, 122]];
+  const turquoise = [50, 118, 128], sand = [176, 150, 108], coral = [178, 86, 62], ground = [18, 42, 55];
   for (let y = 0; y < size; y++) {
     const j = Math.floor(y / ch);
     const fy = y / ch - j;
@@ -31,7 +31,7 @@ export function makeMoquette(size) {
       const k = (i * 5 + j * 3 + (j & 1) * 2) % 12;
       const h = hash2(i, j, 91);
       let c = base[(i + j * 3 + ((h * 3) | 0)) & 3];
-      if (k === 0) c = coral; else if (k === 4 || k === 5) c = turquoise; else if (k === 8 && (j % 4) < 2) c = sand;
+      if (k === 0 && (j % 6) < 3) c = coral; else if (k === 4 || k === 5) c = turquoise; else if (k === 8 && (j % 4) < 2) c = sand;
       // fibre noise: fine per-texel grain plus streaks along the dash
       const grain = hash2(x, y, 7) * 0.5 + hash2(x >> 2, y, 8) * 0.5;
       const lum = 0.82 + 0.36 * grain;
@@ -76,6 +76,8 @@ const LAYOUT = {
   extinguisher: [744, 1040, 128, 128],
   cctv: [880, 1040, 128, 128],
   seatnum: [0, 1176, 256, 64],
+  headcover: [0, 1256, 512, 256],
+  speedo: [520, 1256, 256, 256],
   // driver's cab
   screenL: [1032, 0, 512, 384],
   screenR: [1544, 0, 504, 384],
@@ -115,7 +117,7 @@ export function makeAtlas(size, rng) {
 
   // ---- LED matrix line: text rasterised on a coarse grid, then every LED drawn as a dot ----------
   region('pis', (w, h) => {
-    const COLS = 192, ROWS = 24;
+    const COLS = 240, ROWS = 24;
     const small = document.createElement('canvas');
     small.width = COLS; small.height = ROWS;
     const s = small.getContext('2d', { willReadFrequently: true });
@@ -332,6 +334,22 @@ export function makeAtlas(size, rng) {
     g.fillStyle = '#e9e6de'; g.fillRect(84, 14, 28, 36); g.fillStyle = '#2a2c30'; g.fillRect(88, 18, 20, 28); // window icon
   });
 
+  // headrest cover: plain woven cloth with a small embroidered logo and a hem
+  region('headcover', (w, h) => {
+    g.fillStyle = '#c3b08b'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 3) { g.fillStyle = `rgba(90,70,40,${0.05 + rng() * 0.05})`; g.fillRect(0, y, w, 1); }
+    for (let x = 0; x < w; x += 3) { g.fillStyle = `rgba(255,245,220,${0.04 + rng() * 0.05})`; g.fillRect(x, 0, 1, h); }
+    g.fillStyle = 'rgba(70,50,30,0.22)'; g.fillRect(0, h - 16, w, 2); g.fillRect(0, h - 10, w, 1);
+    g.translate(256, 140); g.scale(1.5, 1.5); g.translate(-256, -140);      // embroidered logo, about 14 cm wide
+    g.strokeStyle = '#8f2a1e'; g.lineWidth = 3.2; g.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      g.beginPath();
+      for (let x = 0; x <= 34; x += 2) { const yy = 132 + k * 8 + Math.sin(x / 34 * Math.PI * 2 + k * 0.8) * 2.4; if (x === 0) g.moveTo(205 + x, yy); else g.lineTo(205 + x + k * 2.5, yy); }
+      g.stroke();
+    }
+    text('breeze', 250, 148, 19, '#8f2a1e', { weight: 700 });
+  });
+
   // ---- driver's cab ---------------------------------------------------------------------------
   const screenFrame = (w, h, title) => {
     g.fillStyle = '#04070b'; g.fillRect(0, 0, w, h);
@@ -429,6 +447,20 @@ export function makeAtlas(size, rng) {
     text('BL 4107', 14, 40, 28, '#2a2c30', { weight: 800 });
     text('V max 120 km/h  ·  1,5 kV cc', 14, 66, 15, '#2a2c30', { weight: 500 });
     text('Atelier du Littoral 2021', 14, 85, 12, '#4a4b50', { weight: 500 });
+  });
+  // speedometer dial 0..140 km/h over 270 degrees (the needle is a separate, animated mesh)
+  region('speedo', (w, h) => {
+    g.fillStyle = '#0b0c0e'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#c9c7c0'; g.beginPath(); g.arc(128, 128, 124, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#08090b'; g.beginPath(); g.arc(128, 128, 116, 0, Math.PI * 2); g.fill();
+    for (let v = 0; v <= 140; v += 5) {
+      const a = (225 - 270 * v / 140) * Math.PI / 180, major = v % 20 === 0, c = Math.cos(a), sn = -Math.sin(a);
+      g.strokeStyle = v > 120 ? '#ff5a3c' : '#fff6e2'; g.lineWidth = major ? 4.5 : v % 10 === 0 ? 2.6 : 1.4; g.lineCap = 'butt';
+      g.beginPath(); g.moveTo(128 + c * (major ? 90 : 98), 128 + sn * (major ? 90 : 98)); g.lineTo(128 + c * 110, 128 + sn * 110); g.stroke();
+      if (major) text(String(v), 128 + c * 71, 128 + sn * 71 + 8, 22, '#fff6e2', { weight: 600, align: 'center' });
+    }
+    text('km/h', 128, 190, 17, '#b9c6d2', { weight: 500, align: 'center' });
+    g.fillStyle = '#2a2c30'; g.beginPath(); g.arc(128, 128, 13, 0, Math.PI * 2); g.fill();
   });
   region('white', (w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); });
 

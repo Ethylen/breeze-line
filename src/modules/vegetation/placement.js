@@ -90,7 +90,9 @@ export function createPlacement(ctx) {
         const dry = smoothstep(0.7, 1.4, s.h);
         const steep = 1 - smoothstep(0.55, 0.95, s.slope);
         const meadow = Math.max(smoothstep(105, 170, s.u), smoothstep(10, 18, s.h)) * dry * steep;
-        const dune = (smoothstep(31, 47, s.u) * (1 - smoothstep(125, 185, s.u)) + 0.2 * smoothstep(19, 29, s.u) * (1 - smoothstep(31, 47, s.u))) * dry * (1 - 0.85 * meadow);
+        // marram: the dune belt, sparse pioneers on the upper beach, and the rough verges of the railway embankment
+        const verge = 0.6 * (1 - smoothstep(9, 19, s.trackDist)) * smoothstep(12, 20, s.u) * (s.bridge ? 0 : 1);
+        const dune = Math.max(verge, (smoothstep(31, 47, s.u) * (1 - smoothstep(125, 185, s.u)) + 0.28 * smoothstep(15, 27, s.u) * (1 - smoothstep(31, 47, s.u))) * (1 - 0.85 * meadow)) * dry;
         let reed = 0;
         if (s.inlet > 0.004 && x > -92) reed = smoothstep(-0.5, -0.12, s.h) * (1 - smoothstep(0.55, 1.15, s.h)) * smoothstep(-92, -60, x);
         const o = (j * nx + i) * 4;
@@ -135,7 +137,9 @@ export function createPlacement(ctx) {
     const rng = makeRng(ctx.CONFIG.seed ^ 0x51f3);
     const s = {};
     const countScale = Math.max(0.55, Math.sqrt(quality.density));   // low 0.59, medium 0.81, high 1, ultra 1.22
-    const CAST_RANGE = 78;   // plants closer than this to the line cast shadows (the sun shadow box follows the train)
+    // Shadow casters: the sun stands over the sea, so shadows fall inland. Plants on the sea side of the line
+    // throw theirs across the train from far away; on the land side only the nearest ones matter.
+    const casts = (st, seaRange, landRange) => st.trackDist < (st.e < 0 ? seaRange : landRange);
 
     // ---- palms: hand-placed groups ----------------------------------------------------------------
     // [z, lateral offset from the track (+ inland) or null, absolute x or null, group radius, count, species]
@@ -147,7 +151,7 @@ export function createPlacement(ctx) {
       // dunes north of the station, back of the beach
       [185, null, world.shoreX(185) + 46, 16, 6, 0], [232, -15, null, 6, 2, 0],
       // beach run: sparse accents only (the sea view stays open), plus a few on the land side
-      [331, -11.5, null, 3, 2, 0], [392, -11.5, null, 3, 2, 0], [312, 17, null, 8, 3, 2], [438, 19, null, 8, 3, 0],
+      [331, -10.4, null, 2.2, 2, 0], [404, -10.4, null, 2.2, 2, 0], [312, 17, null, 8, 3, 2], [438, 19, null, 8, 3, 0],
       [492, -14, null, 6, 2, 0],
       // the lagoon and the inlet
       [606, -20, null, 8, 3, 0], [522, null, 62, 9, 3, 2], [548, null, 150, 10, 3, 0], [640, null, 158, 10, 3, 2], [652, null, 92, 9, 3, 0], [600, null, 20, 8, 2, 0],
@@ -164,7 +168,7 @@ export function createPlacement(ctx) {
         const a = rng() * TAU, r = gr * Math.sqrt(rng());
         const x = cx + Math.cos(a) * r, z = gz + Math.sin(a) * r * 1.5;      // groups stretch along the shore
         site(x, z, s);
-        if (s.trackDist < 9.6 || s.station < 3.5 || s.h < 1.25 || s.poi < 0 || s.bridge || s.u < 31 || s.slope > 0.6) continue;
+        if (s.trackDist < 9.4 || s.station < 3.5 || s.h < 1.25 || s.poi < 0 || s.bridge || s.u < 27.5 || s.slope > 0.6) continue;
         if (!free(x, z, 2.6)) continue;
         const sp = gsp === 2 ? (rng() < 0.5 ? 0 : 1) : gsp;
         const young = rng() < 0.16;
@@ -178,7 +182,7 @@ export function createPlacement(ctx) {
           lean: sp === 0 ? 0.06 + rng() * 0.2 : 0.01 + rng() * 0.05,
           phase: rng(), tint: rng(),
           fronds: (sp === 0 ? 17 : 24) + (rng() * 5 | 0), frondLen: (sp === 0 ? 4.3 + rng() * 1.1 : 3.3 + rng() * 0.9) * (young ? 0.8 : 1),
-          caster: s.trackDist < CAST_RANGE,
+          caster: casts(s, 80, 34), near: s.trackDist < 44,
         });
         occupy(x, z, 2.6);
         placed++;
@@ -207,7 +211,7 @@ export function createPlacement(ctx) {
       const scale = 0.78 + r2 * 0.5;
       if (!free(x, z, 3.4 * scale)) continue;
       occupy(x, z, 3.4 * scale);
-      pines.push({ x, z, y: groundY(x, z, s.trackDist) - 0.25, scale, yaw: r3 * TAU, tint: r4, variant: rng() < 0.5 ? 0 : 1, caster: s.trackDist < CAST_RANGE });
+      pines.push({ x, z, y: groundY(x, z, s.trackDist) - 0.25, scale, yaw: r3 * TAU, tint: r4, variant: rng() < 0.5 ? 0 : 1, caster: casts(s, 80, 40), near: s.trackDist < 60 });
     }
 
     // ---- shrubs ---------------------------------------------------------------------------------------
@@ -249,7 +253,7 @@ export function createPlacement(ctx) {
       if (h > hmax) { if (sp === 1 || sp === 2) continue; const k = hmax / h; h *= k; w *= Math.max(k, 0.7); }
       if (!free(x, z, w * 0.33)) continue;
       occupy(x, z, w * 0.33);
-      shrubs.push({ x, z, y: groundY(x, z, s.trackDist) - 0.12 * h, w, h, yaw: r5 * TAU, species: sp, rnd: rng(), dry: clamp((clump2 - 0.3) * 1.6 + (rng() - 0.5) * 0.5, 0, 1), caster: s.trackDist < 46 && h > 0.6 });
+      shrubs.push({ x, z, y: groundY(x, z, s.trackDist) - 0.12 * h, w, h, yaw: r5 * TAU, species: sp, rnd: rng(), dry: clamp((clump2 - 0.3) * 1.6 + (rng() - 0.5) * 0.5, 0, 1), caster: casts(s, 46, 22) && h > 0.6 });
     }
 
     // ---- agaves -----------------------------------------------------------------------------------------

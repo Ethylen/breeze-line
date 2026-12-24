@@ -53,10 +53,14 @@ export function makeMaterials(ctx, surf, atlas, groundY) {
         // large-scale weathering in world space: breaks up the tiling and every big flat surface
         float wN = blNoise(vWPos.xz * 0.62 + vWPos.y * 0.83) * 0.55 + blNoise(vWPos.xz * 0.11 + vWPos.y * 0.19 + 3.7) * 0.45;
         float wF = blNoise(vWPos.xz * 3.1 + vWPos.y * 2.3);
-        sCol *= mix(0.80 + 0.36 * wN + 0.08 * (wF - 0.5), 1.0, isAtlas);
+        float vert = 1.0 - abs(vWNy);
+        sCol *= mix(0.74 + 0.46 * wN + 0.10 * (wF - 0.5), 1.0, isAtlas);
+        // rain streaks running down vertical surfaces (stronger high up, under eaves and sills)
+        float sk = blNoise(vec2((vWPos.x + vWPos.z) * 4.3, vWPos.y * 0.33)) * 0.65 + blNoise(vec2((vWPos.x + vWPos.z) * 13.0, vWPos.y * 0.9)) * 0.35;
+        sCol *= 1.0 - 0.30 * smoothstep(0.52, 0.85, sk) * vert * (1.0 - isAtlas) * (0.4 + 0.6 * wN);
         // splash zone: vertical surfaces get dirty near the ground
         float hg = vWPos.y - (vWPos.z < 500.0 ? uGroundY.x : uGroundY.y);
-        float splash = (1.0 - smoothstep(0.02, 0.5 + 0.3 * wN, hg)) * step(-0.02, hg) * (1.0 - abs(vWNy)) * (1.0 - isAtlas);
+        float splash = (1.0 - smoothstep(0.02, 0.5 + 0.3 * wN, hg)) * step(-0.02, hg) * vert * (1.0 - isAtlas);
         sCol = mix(sCol, sCol * vec3(0.62, 0.57, 0.50), splash * 0.75);
         ` : ''}
         diffuseColor.rgb *= sCol;`)

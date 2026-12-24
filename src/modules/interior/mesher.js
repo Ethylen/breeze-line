@@ -341,7 +341,7 @@ function orientOutward(g, centre) {
  * r (corner radius), bulge (push of the middle of the +z face; negative = dished) }.
  * The outline starts in the middle of the -x side and runs over the FRONT (+z) face to the middle of
  * the +x side, then over the back. part: 'all' | 'front' | 'back' builds the whole tube or one half
- * (a fabric skin and a plastic shell of a seat back, for instance).
+ * (a fabric skin and a plastic shell of a seat back, for instance). uv: u = arc length around (0..1), v = ring.
  * cs / fs / ss: segments per corner / per front or back face / per half side.
  */
 export function loft(rings, { cs = 3, fs = 4, ss = 1, part = 'all', capTop = true, capBottom = true } = {}) {
@@ -365,10 +365,13 @@ export function loft(rings, { cs = 3, fs = 4, ss = 1, part = 'all', capTop = tru
   const pos = [], uv = [], idx = [];
   for (let j = 0; j < rings.length; j++) {
     const o = outline(rings[j]);
+    // u follows the arc length around the section, so prints do not stretch with the segment layout
+    const arc = [0];
+    for (let k = 1; k <= count; k++) { const a = o[(first + k - 1) % N], b = o[(first + k) % N]; arc.push(arc[k - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
     for (let k = 0; k <= count; k++) {
       const q = o[(first + k) % N];
       pos.push(q[0], rings[j].y, q[1]);
-      uv.push(k / count, j / (rings.length - 1));
+      uv.push(arc[k] / (arc[count] || 1), j / (rings.length - 1));
     }
   }
   for (let j = 0; j < rings.length - 1; j++) {

@@ -28,11 +28,11 @@ vec2 coverSite(vec2 root, float rnd, float rnd2) {
   float n1 = blNoise(root * 0.55), n2 = blNoise(root * 0.14 + 3.7), n3 = blNoise(root * 0.035 + 9.1);
   float clump = 0.42 * n1 + 0.36 * n2 + 0.22 * n3;                        // tussocks in drifts
   float dM = m.r * smoothstep(0.40, 0.56, clump);
-  float dG = m.g * (0.45 + 0.55 * smoothstep(0.30, 0.58, 0.55 * n2 + 0.45 * n3));
+  float dG = m.g * (0.10 + 0.90 * smoothstep(0.36, 0.60, 0.25 * n1 + 0.40 * n2 + 0.35 * n3));   // patchy: bare soil shows between drifts
   float dR = m.b * smoothstep(0.28, 0.46, 0.5 * n2 + 0.5 * n3);
   float type = -1.0;
   if (rnd < dM) type = 0.0; else if (rnd < dM + dG) type = 1.0; else if (rnd < dM + dG + dR) type = 2.0;
-  if (type == 1.0 && rnd2 < 0.34 * m.a * smoothstep(0.60, 0.74, blNoise(root * 0.043 + 21.0))) type = 3.0;
+  if (type == 1.0 && rnd2 < 0.2 * m.a * smoothstep(0.64, 0.80, blNoise(root * 0.043 + 21.0))) type = 3.0;
   return vec2(type, clamp(0.25 + 1.5 * (clump - 0.3), 0.0, 1.0));
 }
 
@@ -51,19 +51,19 @@ vec2 coverRoot(out float vis, out float ground) {
 
 // palette (linear albedo): x = type; "dry" 0 green .. 1 straw
 vec3 coverTint(float type, float dry) {
-  if (type < 0.5) return mix(vec3(0.150, 0.185, 0.085), vec3(0.400, 0.335, 0.175), dry);        // marram: grey-green to pale straw
-  if (type < 1.5 || type > 2.5) return mix(vec3(0.105, 0.160, 0.045), vec3(0.385, 0.300, 0.130), dry);   // meadow: green to gold
-  return mix(vec3(0.115, 0.180, 0.050), vec3(0.330, 0.270, 0.130), dry * 0.7);                     // reeds
+  if (type < 0.5) return mix(vec3(0.115, 0.160, 0.082), vec3(0.340, 0.285, 0.150), dry * dry);        // marram: grey-green to pale straw
+  if (type < 1.5 || type > 2.5) return mix(vec3(0.095, 0.145, 0.042), vec3(0.315, 0.245, 0.110), dry);   // meadow: green to gold
+  return mix(vec3(0.085, 0.150, 0.042), vec3(0.300, 0.250, 0.120), dry * 0.4);                     // reeds
 }
 vec3 coverAccent(float type, vec2 root, float rnd) {
   if (type < 0.5) return vec3(0.46, 0.37, 0.19);                 // marram seed heads
   if (type < 1.5) return vec3(0.44, 0.34, 0.16);                 // grass seed tips
   if (type < 2.5) return vec3(0.30, 0.215, 0.165);               // reed plumes, purplish tan
   float k = fract(blNoise(root * 0.06 + 40.0) * 3.0 + rnd * 0.35); // flowers: drifts of one colour
-  return k < 0.3 ? vec3(0.62, 0.035, 0.02) : k < 0.58 ? vec3(0.66, 0.50, 0.03) : k < 0.82 ? vec3(0.62, 0.61, 0.54) : vec3(0.33, 0.20, 0.50);
+  return k < 0.3 ? vec3(0.44, 0.045, 0.03) : k < 0.58 ? vec3(0.50, 0.38, 0.04) : k < 0.82 ? vec3(0.50, 0.49, 0.43) : vec3(0.26, 0.17, 0.40);
 }
 float coverDryness(float type, vec2 root, float rnd) {
-  return clamp(0.25 + 0.75 * blNoise(root * 0.09 + 13.0) + (rnd - 0.5) * 0.55, 0.0, 1.0);
+  return clamp(0.08 + 0.5 * blNoise(root * 0.09 + 13.0) + 0.5 * blNoise(root * 0.021 + 5.0) + (rnd - 0.5) * 0.5, 0.0, 1.0);
 }
 `;
 
@@ -116,13 +116,13 @@ void main() {
   float brnd = fract(aBlade.w + aSeed.z * 7.31 + bi * 0.37);
 
   // species habit: height, lean (rad from vertical), droop curvature (rad along the blade), half width, flexibility
-  float H = 0.50 + 0.42 * vigour, lean = 0.42, droop = 1.25, hw = 0.0085, flex = 0.62;
+  float H = 0.50 + 0.42 * vigour, lean = 0.34, droop = 0.9, hw = 0.0085, flex = 0.62;
   if (type > 0.5) { H = 0.22 + 0.22 * vigour; lean = 0.38; droop = 0.8; hw = 0.006; flex = 0.5; }
   if (type > 1.5 && type < 2.5) { H = 1.55 + 0.8 * vigour; lean = 0.07; droop = 0.3; hw = 0.016; flex = 0.34; }
   if (type > 2.5) { H = 0.26 + 0.2 * vigour; }
 
   // blade 0 of some tufts is a stiff flowering stalk carrying a seed head / flower / plume
-  float headChance = type < 0.5 ? 0.42 : type < 1.5 ? 0.3 : type < 2.5 ? 0.75 : 1.0;
+  float headChance = type < 0.5 ? 0.24 : type < 1.5 ? 0.22 : type < 2.5 ? 0.7 : 1.0;
   bool head = bi < 0.5 && fract(aSeed.z * 31.7) < headChance;
   float t = row / 3.0;
   float L = H * aBlade.z * (0.55 + 0.45 * vis);
@@ -133,7 +133,7 @@ void main() {
     t = row < 0.5 ? 0.0 : row < 1.5 ? 0.76 : row < 2.5 ? 0.85 : 1.0;
     L *= type < 0.5 ? 1.42 : type < 2.5 ? 1.25 : 1.3;
     th0 = 0.06 + 0.1 * brnd; kap = 0.22;
-    float fat = type < 0.5 ? 2.3 : type < 1.5 ? 1.8 : type < 2.5 ? 3.4 : 5.5;
+    float fat = type < 0.5 ? 1.7 : type < 1.5 ? 1.5 : type < 2.5 ? 3.2 : 5.0;
     width = hw * (row < 1.5 ? 0.45 : fat);
     if (type > 2.5) { t = row < 0.5 ? 0.0 : row < 1.5 ? 0.88 : row < 2.5 ? 0.94 : 1.0; }
   }
@@ -165,11 +165,12 @@ void main() {
   // lighting per vertex (blades are thin): camera-facing ribbon normal blended with "up"
   vec3 N = normalize(cross(sideV, T) * 0.55 + vec3(0.0, 0.75, 0.0));
   float dry = coverDryness(type, root, aSeed.w);
-  vec3 albedo = coverTint(type, clamp(dry + (brnd - 0.5) * 0.3, 0.0, 1.0)) * (0.82 + 0.36 * brnd);
-  float ao = mix(0.32, 1.0, smoothstep(0.0, 0.55, t));
+  // blades are greenest at the base and bleach towards the tip
+  vec3 albedo = coverTint(type, clamp(dry * 0.8 - 0.14 + 0.42 * t + (brnd - 0.5) * 0.4, 0.0, 1.0)) * (0.82 + 0.36 * brnd);
+  float ao = mix(0.26, 1.0, smoothstep(0.0, 0.6, t));
   if (head && row > 0.5) { albedo = coverAccent(type, root, aSeed.z) * (0.85 + 0.3 * brnd); ao = 1.0; }
   albedo *= 0.92 + 0.22 * gust * t;                                    // gusts flash the pale undersides
-  vec3 sun = vegSun(N, toCam, head ? 0.45 : 0.9, 0.35);
+  vec3 sun = vegSun(N, toCam, head ? 0.4 : 0.7, 0.35);
   // waxy glint along the blade
   vec3 Hv = normalize(BL_SUN_DIR + toCam);
   float spec = pow(max(dot(N, Hv), 0.0), 26.0) * 0.5 * t;
@@ -234,7 +235,7 @@ void main() {
   if (type > 0.5) { size = vec2(1.25, 0.34 + 0.26 * vigour); flex = 0.42; }
   if (type > 1.5 && type < 2.5) { size = vec2(1.5, 1.9 + 0.9 * vigour); flex = 0.3; }
   if (type > 2.5) { size = vec2(1.1, 0.42 + 0.2 * vigour); }
-  size *= uSize * (0.8 + 0.4 * r3) * smoothstep(0.0, 1.0, vis);
+  size *= uSize * (0.55 + 0.95 * r3 * r3) * smoothstep(0.0, 1.0, vis);      // many small tufts, a few big tussocks
 
   float rot = aSeed.w * 6.2831;
   vec2 dir = vec2(aDir.x * cos(rot) - aDir.y * sin(rot), aDir.x * sin(rot) + aDir.y * cos(rot));
@@ -258,11 +259,11 @@ void main() {
   cn *= sign(dot(cn, toCam) + 1e-4);
   vec3 N = normalize(cn * 0.5 + vec3(0.0, 0.8, 0.0));
   float dry = coverDryness(type, root, aSeed.w);
-  vTint = coverTint(type, dry) * (0.86 + 0.28 * r3) * (0.92 + 0.22 * gust);
+  vTint = coverTint(type, clamp(dry * 0.8 - 0.12 + 0.36 * position.y, 0.0, 1.0)) * (0.86 + 0.28 * r3) * (0.92 + 0.22 * gust);
   vAccent = coverAccent(type, root, aSeed.z);
-  vLightD = vegSun(N, toCam, 0.85, 0.35);
+  vLightD = vegSun(N, toCam, 0.62, 0.35);
   vLightA = vegAmbient(normalize(N + vec3(0.0, 0.6, 0.0)));
-  vAO = mix(0.4, 1.0, smoothstep(0.0, 0.5, position.y));
+  vAO = mix(0.26, 1.0, smoothstep(0.0, 0.6, position.y));
   ${vertEnd}
 }`;
 
@@ -300,7 +301,7 @@ export function createGroundCover(ctx, shading, mask, grassAtlas) {
   const rs = Math.pow(f, 0.3);                            // ring radii shrink a little on low tiers to keep density
   const R0 = 17 * rs, R1 = 46 * rs, R2 = 125 * rs, R3 = 340 * rs;
   const rings = [
-    { name: 'blades', R: R0, n: Math.round(7000 * f), fade: [0, 0.01, 0.72 * R0, R0], shadows: true },
+    { name: 'blades', R: R0, n: Math.round(6200 * f), fade: [0, 0.01, 0.72 * R0, R0], shadows: true },
     { name: 'tufts', R: R1, n: Math.round(14000 * f), quads: 3, size: [1.0, 1.0], fade: [0.58 * R0, 1.0 * R0, 0.74 * R1, R1], shadows: true },
     { name: 'clumps', R: R2, n: Math.round(11000 * f), quads: 2, size: [1.75, 1.3], fade: [0.62 * R1, 1.15 * R1, 0.74 * R2, R2], shadows: false },
     { name: 'far', R: R3, n: Math.round(6000 * f), quads: 2, size: [3.1, 1.8], fade: [0.62 * R2, 1.15 * R2, 0.76 * R3, R3], shadows: false },

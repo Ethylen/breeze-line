@@ -183,7 +183,7 @@ function paintBroom(g, t, rng) {
       const x1 = Math.min(0.94, Math.max(0.06, x0 + Math.cos(a) * l)), y1 = Math.min(0.94, y0 + Math.sin(a) * l);
       const v = lay.v[0] + (lay.v[1] - lay.v[0]) * rng();
       blade(g, x0, y0, x1, y1, (rng() - 0.5) * 0.08, t * 1.5, px(v, 0, lay.ao));
-      const nf = L === 0 ? 2 : 7;
+      const nf = L === 0 ? 1 : 4;
       for (let k = 0; k < nf; k++) {
         const f = 0.35 + rng() * 0.65;
         const fx = x0 + (x1 - x0) * f + (rng() - 0.5) * 0.03, fy = y0 + (y1 - y0) * f + (rng() - 0.5) * 0.03;
@@ -244,7 +244,8 @@ function paintHillPine(g, t, rng) {
   trunk(0.5, 0.03, 0.5 + lean, 0.56, 0.022);
   for (let i = 0; i < 5; i++) trunk(0.5 + lean, 0.5 + rng() * 0.06, 0.5 + lean + (i - 2) * 0.13 + (rng() - 0.5) * 0.05, 0.72 + rng() * 0.05, 0.011);
   const pads = [];
-  for (let i = 0; i < 7; i++) pads.push([0.5 + lean + (i - 3) * 0.115 + (rng() - 0.5) * 0.04, 0.775 + (1 - Math.abs(i - 3) / 3) * 0.05 + (rng() - 0.5) * 0.03, 0.105 + rng() * 0.04]);
+  // a shallow dome: the outer pads sit lower and are smaller, so the silhouette is rounded, never a slab
+  for (let i = 0; i < 7; i++) { const e = Math.abs(i - 3) / 3; pads.push([0.5 + lean + (i - 3) * 0.1 + (rng() - 0.5) * 0.04, 0.745 + (1 - e * e) * 0.085 + (rng() - 0.5) * 0.025, (0.1 + rng() * 0.035) * (1 - 0.3 * e)]); }
   paintCrownBlob(g, t, rng, (r) => {
     const p = pads[(r() * pads.length) | 0];
     const a = r() * TAU, d = Math.sqrt(r());
@@ -421,7 +422,7 @@ export function makeFrondTexture(w, h, seed) {
   const rng = makeRng(seed);
   inTile(g, 0, 0, w, h, (c) => {
     const tx = 1 / w, ty = 1 / h;
-    const pairs = 46;
+    const pairs = 36;
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < pairs; i++) {
         const f = (i + 0.5) / pairs;                         // position along the rachis
@@ -430,10 +431,11 @@ export function makeFrondTexture(w, h, seed) {
         for (const side of [-1, 1]) {
           if ((i + (side > 0 ? 1 : 0) + pass) % 2) continue;  // alternate leaflets between the two passes
           const sweep = (0.05 + 0.05 * f) * (0.8 + rng() * 0.5);   // forward sweep, in v units
-          const sp = span * (0.86 + rng() * 0.2);
+          if (rng() < 0.05) continue;                         // a few leaflets are torn off
+          const sp = span * (0.68 + rng() * 0.38);            // ragged outline, never a smooth blade
           const x1 = 0.5 + side * sp, y1 = Math.min(0.985, y0 + sweep + (rng() - 0.5) * 0.012);
           const v = pass === 0 ? 0.3 + rng() * 0.25 : 0.55 + rng() * 0.45;
-          const wl = (0.0058 + rng() * 0.0025) * (1 - 0.4 * f);    // leaflet half width, in v units
+          const wl = (0.0040 + rng() * 0.0018) * (1 - 0.35 * f);   // narrow: sky shows between the leaflets    // leaflet half width, in v units
           c.fillStyle = px(v, 0, pass === 0 ? 0.55 : 1);
           c.beginPath();
           c.moveTo(0.5, y0 - wl); c.quadraticCurveTo(0.5 + side * sp * 0.55, y0 + sweep * 0.45 - wl * 1.3, x1, y1);

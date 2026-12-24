@@ -12,13 +12,18 @@
 //   - aerial perspective via blApplyFog, tone mapping / colour space via three's chunks.
 import * as THREE from 'three';
 
-/** Integrate the analytic sky into six cosine-weighted irradiance colours (+X,-X,+Y,-Y,+Z,-Z). */
+/**
+ * Integrate the analytic sky into six cosine-weighted irradiance colours (+X,-X,+Y,-Y,+Z,-Z).
+ * The GPU only evaluates blSkyColor once per texel of a tiny equal-area sky map (a trivial shader: an
+ * in-shader integration loop takes many seconds to compile on some drivers); the hemisphere integrals are
+ * done on the CPU from the read-back.
+ */
 function bakeAmbientCube(ctx) {
   const { renderer, GLSL, CONFIG, scene } = ctx;
   const amb = [];
-  const SCALE = 4.0;
+  const SCALE = 4.0, W = 48, H = 24;
   try {
-    const rt = new THREE.WebGLRenderTarget(6, 1, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+    const rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
     rt.texture.colorSpace = THREE.NoColorSpace;
     const mat = new THREE.ShaderMaterial({
       fog: false, toneMapped: false, depthTest: false, depthWrite: false,
@@ -26,21 +31,12 @@ function bakeAmbientCube(ctx) {
       fragmentShader: /* glsl */`
         ${GLSL.common}
         void main() {
-          int face = int(gl_FragCoord.x);
-          vec3 n = face == 0 ? vec3(1.0, 0.0, 0.0) : face == 1 ? vec3(-1.0, 0.0, 0.0) : face == 2 ? vec3(0.0, 1.0, 0.0)
-                 : face == 3 ? vec3(0.0, -1.0, 0.0) : face == 4 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 0.0, -1.0);
-          vec3 t = normalize(abs(n.y) > 0.5 ? cross(n, vec3(1.0, 0.0, 0.0)) : cross(n, vec3(0.0, 1.0, 0.0)));
-          vec3 b = cross(n, t);
-          vec3 sum = vec3(0.0);
-          for (int i = 0; i < 32; i++) {
-            for (int j = 0; j < 16; j++) {
-              float phi = (float(i) + 0.5) / 32.0 * 6.2831853;
-              float r2 = (float(j) + 0.5) / 16.0;
-              vec3 d = n * sqrt(1.0 - r2) + (t * cos(phi) + b * sin(phi)) * sqrt(r2);
-              sum += min(blSkyColor(d), vec3(6.0));
-            }
-          }
-          gl_FragColor = vec4(sqrt(clamp(sum / 512.0 / ${SCALE.toFixed(1)}, 0.0, 1.0)), 1.0);   // sqrt: keep precision in 8 bits
+          // equal-area map: x = azimuth, y = cos(polar angle)
+          float phi = gl_FragCoord.x / ${W.toFixed(1)} * 6.2831853;
+          float y = 1.0 - 2.0 * gl_FragCoord.y / ${H.toFixed(1)};
+          float r = sqrt(max(0.0, 1.0 - y * y));
+          vec3 sky = min(blSkyColor(vec3(cos(phi) * r, y, sin(phi) * r)), vec3(${SCALE.toFixed(1)}));
+          gl_FragColor = vec4(sqrt(sky / ${SCALE.toFixed(1)}), 1.0);            // sqrt: keep precision in 8 bits
         }`,
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
@@ -51,15 +47,25 @@ function bakeAmbientCube(ctx) {
     const prevRT = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
     renderer.render(tmpScene, cam);
-    const buf = new Uint8Array(6 * 4);
-    renderer.readRenderTargetPixels(rt, 0, 0, 6, 1, buf);
+    const buf = new Uint8Array(W * H * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf);
     renderer.setRenderTarget(prevRT);
     rt.dispose(); mat.dispose(); quad.geometry.dispose();
-    for (let i = 0; i < 6; i++) {
-      const c = [0, 1, 2].map((k) => { const v = buf[i * 4 + k] / 255; return v * v * SCALE; });
-      amb.push(new THREE.Vector3(c[0], c[1], c[2]));
+    const N = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    const sum = N.map(() => [0, 0, 0, 0]);
+    for (let j = 0; j < H; j++) {
+      const y = 1 - 2 * (j + 0.5) / H, r = Math.sqrt(Math.max(0, 1 - y * y));
+      for (let i = 0; i < W; i++) {
+        const phi = (i + 0.5) / W * Math.PI * 2, dx = Math.cos(phi) * r, dz = Math.sin(phi) * r, o = (j * W + i) * 4;
+        const c0 = (buf[o] / 255) ** 2 * SCALE, c1 = (buf[o + 1] / 255) ** 2 * SCALE, c2 = (buf[o + 2] / 255) ** 2 * SCALE;
+        for (let f = 0; f < 6; f++) {
+          const w = N[f][0] * dx + N[f][1] * y + N[f][2] * dz;
+          if (w > 0) { const a = sum[f]; a[0] += c0 * w; a[1] += c1 * w; a[2] += c2 * w; a[3] += w; }
+        }
+      }
     }
-    if (amb[2].lengthSq() < 1e-6) throw new Error('empty readback');
+    for (const a of sum) amb.push(new THREE.Vector3(a[0] / a[3], a[1] / a[3], a[2] / a[3]));
+    if (!(amb[2].lengthSq() > 1e-6)) throw new Error('empty readback');
   } catch (err) {
     // conservative constants measured from the default sky
     amb.length = 0;
@@ -106,37 +112,15 @@ export function createShading(ctx) {
   };
 }
 
-// ---- GLSL -------------------------------------------------------------------------------------------
-/** Vertex-stage declarations: shared library, time, shadow coordinates. Requires `worldPosition`/`mvPosition` in main. */
-export const vertPars = (GLSL) => /* glsl */`
-${GLSL.common}
-#include <common>
-#include <shadowmap_pars_vertex>
-uniform float uTime;
-varying vec3 vWorldPos;
-`;
-
-/** Paste at the end of main() once `vec3 wp` (world position) is final. */
-export const vertEnd = /* glsl */`
-  vWorldPos = wp;
-  vec4 worldPosition = vec4(wp, 1.0);
-  vec4 mvPosition = viewMatrix * worldPosition;
-  gl_Position = projectionMatrix * mvPosition;
-  #include <shadowmap_vertex>
-`;
-
-/** Fragment-stage declarations and the plant shading model. */
-export const fragPars = (GLSL) => /* glsl */`
-${GLSL.common}
-#include <common>
-#include <packing>
-#include <bsdfs>
-#include <lights_pars_begin>
-#include <shadowmap_pars_fragment>
-#include <shadowmask_pars_fragment>
+/**
+ * Light uniforms + the plant shading functions (include-guarded: usable in the vertex stage for per-vertex
+ * lighting of thin blades and in the fragment stage). Needs three's <common> chunk (RECIPROCAL_PI) before it.
+ */
+export const lightFns = /* glsl */`
+#ifndef VEG_LIGHT_FNS
+#define VEG_LIGHT_FNS
 uniform vec3 uSunColor;
 uniform vec3 uAmb[6];
-varying vec3 vWorldPos;
 
 // sky + bounce light arriving at a surface with normal n ("ambient cube"); already divided by PI
 vec3 vegAmbient(vec3 n) {
@@ -156,6 +140,43 @@ vec3 vegSun(vec3 N, vec3 V, float trans, float wrap) {
   // transmitted light is filtered by chlorophyll: yellower and more saturated than reflected light
   return uSunColor * RECIPROCAL_PI * (vec3(front) + glow * vec3(1.30, 1.22, 0.42));
 }
+#endif
+`;
+
+// ---- GLSL -------------------------------------------------------------------------------------------
+/** Vertex-stage declarations: shared library, time, shadow coordinates. Requires `worldPosition`/`mvPosition` in main. */
+export const vertPars = (GLSL) => /* glsl */`
+${GLSL.common}
+#include <common>
+#include <shadowmap_pars_vertex>
+uniform float uTime;
+varying vec3 vWorldPos;
+`;
+
+/** Paste at the end of main() once `vec3 wp` (world position) is final. */
+export const vertEnd = /* glsl */`
+  vWorldPos = wp;
+  vec4 worldPosition = vec4(wp, 1.0);
+  vec4 mvPosition = viewMatrix * worldPosition;
+  gl_Position = projectionMatrix * mvPosition;
+  #ifdef VEG_SHADOW_PUSH
+    // foliage is drawn double-sided into the shadow map: look the shadow up a little towards the sun (no acne)
+    worldPosition.xyz += BL_SUN_DIR * VEG_SHADOW_PUSH;
+  #endif
+  #include <shadowmap_vertex>
+`;
+
+/** Fragment-stage declarations and the plant shading model. */
+export const fragPars = (GLSL) => /* glsl */`
+${GLSL.common}
+#include <common>
+#include <packing>
+#include <bsdfs>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
+#include <shadowmask_pars_fragment>
+varying vec3 vWorldPos;
+${lightFns}
 
 // coverage from a mip-mapped alpha channel. The cut-off drops with distance so thin leaflets and needles do
 // not dissolve when the texture is minified; the edge is sharpened to about one pixel so that
