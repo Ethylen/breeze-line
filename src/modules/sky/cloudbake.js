@@ -31,7 +31,8 @@ varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 // ---- pass 0: weather map (where the cumulus are, and how tall) ---------------------------------
-const NB = 20;
+const NB = 96;
+const WEATHER_SIZE = 2048;
 const WEATHER_FRAG = (GLSL) => /* glsl */`
 ${GLSL.common}
 uniform vec4 uBlobs[${NB}];      // x, z (km), radius (km), top (0..1 of the slab)
@@ -42,14 +43,15 @@ void main() {
   float dist = length(p);
   // ragged outlines: warp the lookup, more strongly at small scale
   // (only smooth, large features here: the map is extruded vertically, the 3D noise adds the detail)
-  vec2 w = p + 3.0 * (vec2(blFbm3(p * 0.11 + 3.0), blFbm3(p * 0.11 + 41.0)) - 0.5);
+  vec2 w = p + 3.0 * (vec2(blFbm3(p * 0.11 + 3.0), blFbm3(p * 0.11 + 41.0)) - 0.5)
+             + 0.7 * (vec2(blNoise(p * 0.62 + 17.0), blNoise(p * 0.62 + 71.0)) - 0.5);
   float cov = 0.0, top = 0.0;
   for (int i = 0; i < ${NB}; i++) {
     vec4 b = uBlobs[i];
     float d = length(w - b.xy) / b.z;
     float k = clamp(1.0 - d * d, 0.0, 1.0);                       // a dome, not a plateau
     cov = max(cov, k);
-    top = max(top, b.w * smoothstep(0.0, 0.5, k));
+    top = max(top, b.w * (0.30 + 0.70 * sqrt(k)) * step(0.0001, k));               // each bubble is a rounded turret
   }
   // towers and gaps inside a cloud
   float lumps = blFbm3(p * 0.20 + 9.0);
@@ -86,9 +88,28 @@ const float TOPMAX = ${f(CLOUD.topMax)};
 const float SIGMA = 13.0;            // extinction of solid cloud, per km (softened: real cloud is denser)
 const float MAXDIST = 92.0;
 
+// C1-continuous (B-spline) lookup of the weather map: plain bilinear filtering of a height-like map shows
+// up as facets / terraces on the extruded clouds
+vec4 weatherSmooth(vec2 uv) {
+  const float RES = ${f(WEATHER_SIZE)};
+  vec2 st = uv * RES - 0.5;
+  vec2 i = floor(st), fr = fract(st);
+  vec2 f2 = fr * fr, f3 = f2 * fr;
+  vec2 w0 = (1.0 - 3.0 * fr + 3.0 * f2 - f3) / 6.0;
+  vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  vec2 w3 = f3 / 6.0;
+  vec2 w2 = 1.0 - w0 - w1 - w3;
+  vec2 g0 = w0 + w1, g1 = w2 + w3;
+  vec2 h0 = (i - 0.5 + w1 / g0) / RES, h1 = (i + 1.5 + w3 / g1) / RES;
+  return g0.y * (g0.x * texture2D(uWeather, h0) + g1.x * texture2D(uWeather, vec2(h1.x, h0.y)))
+       + g1.y * (g0.x * texture2D(uWeather, vec2(h0.x, h1.y)) + g1.x * texture2D(uWeather, h1));
+}
+
 float altitudeOf(vec3 x) { return x.y + dot(x.xz, x.xz) * (0.5 / SKY_RE); }
 
-// billowy fbm (inverted ridges = cauliflower), 0..1
+// billowy fbm (inverted ridges = cauliflower), 0..1.  The octaves are rotated: the creases of ridged value
+// noise follow the lattice planes, and horizontal ones show as terraces under a grazing sun.
+const mat3 BILLOW_ROT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
 float billow(vec3 p, int oct) {
   float a = 0.5, s = 0.0, n = 0.0;
   for (int i = 0; i < 5; i++) {
@@ -96,9 +117,27 @@ float billow(vec3 p, int oct) {
     float v = blNoise3(p);
     s += a * (1.0 - abs(2.0 * v - 1.0));
     n += a; a *= 0.5;
-    p = p * 2.13 + vec3(7.1, 3.3, 5.7);
+    p = BILLOW_ROT * p * 2.13 + vec3(7.1, 3.3, 5.7);
   }
   return s / n;
+}
+
+// "puff" noise: 1 at the centre of randomly scattered spheres, falling to 0 between them (inverted
+// Worley F1).  Gives the rounded, creased lobes of convective cloud that value noise cannot.
+vec3 hash33(vec3 p3) {
+  p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yxx) * p3.zyx);
+}
+float puff(vec3 p) {
+  vec3 i = floor(p), fr = fract(p);
+  float d = 1.0;
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 g = vec3(float(x), float(y), float(z));
+    vec3 r = g + hash33(i + g) - fr;
+    d = min(d, dot(r, r));
+  }
+  return 1.0 - sqrt(d);
 }
 
 // x: km.  detail = number of noise octaves (the light march uses fewer)
@@ -107,25 +146,30 @@ float density(vec3 x, int detail, out float hn) {
   float alt = altitudeOf(x);
   if (alt <= BASE || alt >= TOPMAX) return 0.0;
   vec2 wuv = x.xz * (0.5 / ${f(CLOUD.weatherExtent)}) + 0.5;
-  vec4 wm = texture2D(uWeather, wuv);
+  vec4 wm = detail > 2 ? weatherSmooth(wuv) : texture2D(uWeather, wuv);
   if (wm.r < 0.02) return 0.0;
   float top = BASE + 0.3 + wm.g * (TOPMAX - BASE - 0.3);
   hn = (alt - BASE) / (top - BASE);
   if (hn >= 1.0) return 0.0;
   // a cumulus is a heap of rising bubbles: wide at the flat base, narrowing into turrets
-  float body = wm.r * 1.05 - 1.10 * pow(hn, 1.5);
+  float body = wm.r * 1.05 - 1.10 * pow(hn, 1.5) - 0.30 * (1.0 - smoothstep(0.0, 0.14, hn))    // (tucked in at the base)
+             - 0.60 * (1.0 - smoothstep(0.02, 0.22, wm.r));                          // (no lobes cut off at the footprint's edge)
   // the big shapes lean downwind with height
   vec3 q = x; q.xz -= BL_WIND_DIR * (alt - BASE) * 0.3;
   q.y *= 1.15;
-  float shape = 0.70 * billow(q * 0.58, detail) + 0.30 * blNoise3(q * 0.30 + 11.0);
-  float d = body + (shape - 0.60) * 1.5;
-  d = min(d, (alt - BASE) * 9.0);                                   // flat, slightly soft base
-  if (d <= 0.0) return 0.0;
+  // flat base, a little ragged and soft
+  float baseCut = (alt - BASE - 0.10 * blNoise(x.xz * 1.3 + 5.0)) * 7.0;
+  if (body > 0.75) return clamp(min(body - 0.5, baseCut) * 16.0, 0.0, 1.0);   // deep inside: solid whatever the noise
+  if (body < -0.80) return 0.0;
+  // big lobes (shared by the view and the light march, so the shadows match the shapes) ...
+  float lobes = puff(q * 0.80 + 3.0);
+  float shape = 0.62 * lobes + 0.38 * blNoise3(q * 0.33 + 11.0);
   if (detail > 2) {
-    // erode the edges with small billows (crisp cauliflower outlines)
-    float e = billow(q * 3.4 + 31.0, 3);
-    d -= (1.0 - e) * 0.20 * (1.0 - smoothstep(0.0, 0.30, d));
+    // ... carrying smaller lobes, carrying cauliflower detail
+    shape = 0.50 * lobes + 0.20 * blNoise3(q * 0.33 + 11.0) + 0.30 * puff(q * 2.05 + 17.0);
+    shape += 0.16 * (billow(BILLOW_ROT * q * 4.6 + 31.0, 2) - 0.55);
   }
+  float d = min(body + (shape - 0.44) * 1.55, baseCut);
   return clamp(d * 16.0, 0.0, 1.0);
 }
 
@@ -142,18 +186,25 @@ void main() {
       if (s > s1 || T < 0.006) break;
       float fine = max(0.022, s * 0.0028);
       vec3 x = dir * s;
-      // empty columns are crossed with long strides (the weather map is smooth, nothing is skipped)
-      if (texture2D(uWeather, x.xz * (0.5 / ${f(CLOUD.weatherExtent)}) + 0.5).r < 0.02) { s += fine * 5.0; continue; }
+      // empty columns are crossed with long strides, but only while the landing point is empty too: arriving
+      // at a cloud on the coarse lattice shows as corduroy bands on its flanks
+      if (texture2D(uWeather, x.xz * (0.5 / ${f(CLOUD.weatherExtent)}) + 0.5).r < 0.02) {
+        float stride = fine * 5.0;
+        s += texture2D(uWeather, dir.xz * (s + stride) * (0.5 / ${f(CLOUD.weatherExtent)}) + 0.5).r < 0.02 ? stride : fine;
+        continue;
+      }
       float hn;
       float d = density(x, 5, hn);
       if (d > 0.002) {
-        // march towards the sun (8 samples, growing steps: also catches the shadow of neighbours)
-        float tau = 0.0, st = 0.035, hh;
-        vec3 y = x + BL_SUN_DIR * st * (jitter - 0.5);
-        for (int j = 0; j < 8; j++) {
-          y += BL_SUN_DIR * st;
-          tau += density(y, 2, hh) * st;
-          st *= 1.6;
+        // march towards the sun: 12 growing intervals (reach ~5.5 km, so neighbours cast shadows too), one
+        // randomly placed sample in each: with the sun this low, regular sampling shows as contour bands
+        float tau = 0.0, st = 0.03, along = 0.0, hh;
+        float seed = blHash12(gl_FragCoord.xy * 0.73 + float(i) * 3.17);
+        for (int j = 0; j < 12; j++) {
+          seed = fract(seed * 7.13 + 0.618);
+          tau += density(x + BL_SUN_DIR * (along + st * seed), 2, hh) * st;
+          along += st;
+          st *= 1.45;
         }
         tau *= SIGMA;
         float dT = exp(-d * SIGMA * fine);
@@ -170,7 +221,7 @@ void main() {
   float alpha = 1.0 - T;
   // aerial perspective: distant clouds dissolve into the haze (and anything at the very horizon)
   float sm = wsum > 0.0 ? acc.w / wsum : 0.0;
-  float fade = exp(-max(sm - 9.0, 0.0) / 46.0) * smoothstep(0.004, 0.035, sinE);
+  float fade = exp(-max(sm - 10.0, 0.0) / 75.0) * smoothstep(0.004, 0.035, sinE);
   vec4 o = vec4(sqrt(acc.xyz * fade), alpha * fade);
   o += (blHash12(gl_FragCoord.xy + 0.5) - 0.5) / 255.0;
   gl_FragColor = o;
@@ -237,8 +288,8 @@ float altocu(vec2 p, float m) {
   float soft = blFbm3(c * 0.7 + 5.0);
   float rows = 0.5 + 0.5 * sin(c.x * 2.6 + blNoise(q * 0.3 + 9.0) * 5.0);     // billows across the wind
   float v = cell * 0.50 + soft * 0.30 + rows * 0.20;
-  float thr = mix(0.74, 0.34, m);
-  return smoothstep(thr, thr + 0.30, v) * smoothstep(0.0, 0.2, m);
+  float thr = mix(0.56, 0.24, m);
+  return smoothstep(thr, thr + 0.50, v) * smoothstep(0.0, 0.45, m);      // the fringe thins out instead of breaking into pebbles
 }
 
 // far stratified haze / stratus bars: a holed sheet at 3 km seen edge-on beyond 45 km
@@ -273,10 +324,10 @@ void main() {
   vec2 pK = dir.xz * tK;
   vec2 ab = uContrail.zw - uContrail.xy;
   float hK = clamp(dot(pK - uContrail.xy, ab) / dot(ab, ab), 0.0, 1.0);
-  float wK = mix(0.75, 0.13, hK);                                             // km half width
+  float wK = mix(0.34, 0.045, hK);                                             // km half width
   float dK = length(pK - uContrail.xy - ab * hK) / wK;
   float puffs = 0.55 + 0.75 * blFbm3(pK * 1.1 + 3.0);
-  float trail = exp(-dK * dK * 2.0) * smoothstep(0.0, 0.2, hK) * (1.0 - smoothstep(0.985, 1.0, hK)) * mix(0.3, 1.0, hK) * puffs;
+  float trail = exp(-dK * dK * 2.0) * smoothstep(0.0, 0.35, hK) * (1.0 - smoothstep(0.992, 1.0, hK)) * mix(0.18, 1.0, hK * hK) * puffs;
   float aK = 1.0 - exp(-trail * 1.6);
 
   // --- altocumulus, 5.6 km
@@ -286,9 +337,9 @@ void main() {
   float field = altoField(pA) * nearSun * (1.0 - smoothstep(60.0, 110.0, tA));
   float dA = altocu(pA, field);
   float dA1 = altocu(pA + sunAz * 0.14, field);
-  float aA = 1.0 - exp(-dA * slA * 1.1);
+  float aA = 1.0 - exp(-dA * slA * 0.85);
   // embossed by the low sun: the sun side of every puff glows, the far side and the thick middle are greyer
-  float litA = clamp(0.66 + 1.5 * (dA - dA1) - 0.22 * dA, 0.12, 1.0);
+  float litA = clamp(0.70 + 1.1 * (dA - dA1) - 0.20 * dA, 0.30, 1.0);
 
   // --- far haze bars, 3 km
   float tB = skyShellDist(sinE, 3.0);
@@ -329,17 +380,18 @@ void main() {
 // Cumulus are placed relative to the sun: [azimuth from the sun in degrees (+ = left of the sun, i.e. towards
 // +Z, the direction of travel), distance km, radius km, top 0..1].
 const CUMULUS = [
-  // right of the sunset: one tall tower with companions (window seat, drone-against-the-sun)
-  [-31, 14.5, 3.3, 0.86], [-40, 20.0, 2.2, 0.50], [-21, 27.0, 1.8, 0.42],
+  // right of the sunset: a broad heap with companions (window seat, drone-against-the-sun)
+  [-27, 17.0, 3.6, 0.64], [-41, 24.0, 2.6, 0.45], [-17, 30.0, 2.4, 0.40], [-56, 16.5, 2.2, 0.48],
   // left of the sunset, further out and lower
-  [23, 27.0, 2.7, 0.55], [33, 36.0, 2.3, 0.45],
+  [21, 26.0, 3.2, 0.52], [34, 34.0, 2.6, 0.42], [12, 40.0, 2.2, 0.36],
   // ahead of the train (the driver's cab looks along +Z = +59 deg)
-  [63, 15.5, 2.9, 0.80], [77, 25.0, 3.4, 0.68],
+  [63, 17.0, 3.2, 0.72], [78, 26.0, 3.6, 0.58],
   // over the inland hills, opposite the sun: front-lit rose towers (beach camera, station shots)
-  [168, 14.5, 3.7, 1.00], [-164, 23.0, 4.2, 0.90], [139, 27.0, 3.1, 0.72],
+  [168, 15.0, 4.0, 0.95], [-164, 23.0, 4.4, 0.80], [139, 27.0, 3.3, 0.65], [115, 19.0, 2.6, 0.50],
   // behind the train / to the south
-  [-104, 12.5, 2.5, 0.76], [-127, 21.0, 3.1, 0.70],
+  [-104, 14.0, 3.0, 0.66], [-127, 21.0, 3.3, 0.60], [-82, 24.0, 2.6, 0.45],
 ];
+const BUBBLES = 6;   // each cumulus is a heap of this many overlapping bubbles (NB >= CUMULUS.length * BUBBLES)
 // altocumulus fields: [azimuth from the sun (deg), distance km, radius km, strength]
 const ALTO = [[34, 15, 12, 1.0], [-58, 20, 11, 0.85], [-150, 17, 12, 0.9], [150, 30, 13, 0.75]];
 
@@ -352,9 +404,9 @@ function fullscreenPass(fragmentShader, uniforms) {
   return { scene, mat, mesh };
 }
 
-function makeTarget(w, h, wrapS) {
+function makeTarget(w, h, wrapS, type = THREE.UnsignedByteType) {
   const rt = new THREE.WebGLRenderTarget(w, h, {
-    type: THREE.UnsignedByteType, format: THREE.RGBAFormat, colorSpace: THREE.NoColorSpace,
+    type, format: THREE.RGBAFormat, colorSpace: THREE.NoColorSpace,
     depthBuffer: false, stencilBuffer: false, generateMipmaps: false,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
     wrapS, wrapT: THREE.ClampToEdgeWrapping,
@@ -379,12 +431,21 @@ export async function bakeClouds(ctx, { width, height }) {
 
   const rng = makeRng(CONFIG.seed + 77);
   const blobs = [];
-  for (let i = 0; i < NB; i++) {
-    const c = CUMULUS[i];
-    if (!c) { blobs.push(new THREE.Vector4(0, 0, 0.001, 0)); continue; }
-    const [x, z] = place(c[0] + (rng() - 0.5) * 3, c[1] * (0.96 + rng() * 0.08));
-    blobs.push(new THREE.Vector4(x, z, c[2], c[3]));
+  const wind = CONFIG.wind.dir;
+  for (const c of CUMULUS) {
+    const [cx, cz] = place(c[0] + (rng() - 0.5) * 3, c[1] * (0.96 + rng() * 0.08));
+    const R = c[2], top = c[3];
+    blobs.push(new THREE.Vector4(cx, cz, R * 0.62, top));
+    for (let j = 1; j < BUBBLES; j++) {
+      // satellites: smaller, lower bubbles around the main one, the heap stretched a little downwind
+      const a = rng() * Math.PI * 2, r = R * (0.32 + 0.50 * rng());
+      const along = Math.cos(a) * r * 1.35, across = Math.sin(a) * r;
+      blobs.push(new THREE.Vector4(
+        cx + wind.x * along - wind.y * across, cz + wind.y * along + wind.x * across,
+        R * (0.26 + 0.26 * rng()), top * (0.38 + 0.50 * rng())));
+    }
   }
+  while (blobs.length < NB) blobs.push(new THREE.Vector4(0, 0, 0.001, 0));
   const alto = ALTO.map((c) => { const [x, z] = place(c[0], c[1]); return new THREE.Vector4(x, z, c[2], c[3]); });
   // cirrus streaks run roughly towards the sunset so that perspective fans them out of the glow
   const sa = 52 * Math.PI / 180;
@@ -411,7 +472,8 @@ export async function bakeClouds(ctx, { width, height }) {
   }
 
   // pass 0: weather map
-  const weather = makeTarget(1024, 1024, THREE.ClampToEdgeWrapping);
+  // (half float: with 8 bits the cloud tops come out terraced, and the grazing sun finds every step)
+  const weather = makeTarget(WEATHER_SIZE, WEATHER_SIZE, THREE.ClampToEdgeWrapping, THREE.HalfFloatType);
   await run(fullscreenPass(WEATHER_FRAG(GLSL), { uBlobs: { value: blobs }, uSunAz: { value: sunAz } }), weather, 1);
 
   // pass 1: cumulus

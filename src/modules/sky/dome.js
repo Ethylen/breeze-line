@@ -43,7 +43,7 @@ vec3 skyLit(vec3 dir, float discAmount) {
   if (r < 1.5) {
     float m = sqrt(max(1.0 - r * r, 0.0));
     vec3 limb = 1.0 - vec3(0.42, 0.60, 0.80) * (1.0 - m);        // blue darkens fastest towards the limb
-    col += vec3(74.0, 41.0, 14.5) * limb * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, r)) * discAmount;
+    col += vec3(46.0, 24.0, 7.5) * limb * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, r)) * discAmount;
   }
 
   // --- high layer: cirrus / altocumulus / far haze bars (thin: strong forward scattering)
@@ -56,10 +56,9 @@ vec3 skyLit(vec3 dir, float discAmount) {
 
   // --- low layer: cumulus (dense: dark body, blazing rim towards the sun, rose-gold when front lit)
   float fwdL = min(skyHG(0.83, mu), 44.0);
-  float backL = skyHG(-0.25, mu);
-  vec3 sunL = mix(vec3(0.92, 0.36, 0.25), vec3(1.25, 0.74, 0.34), sunward);
-  vec3 ambL = mix(vec3(0.115, 0.135, 0.215), vec3(0.24, 0.17, 0.19), sunward * (0.4 + 0.6 * low));
-  vec3 cL = sunL * ((lo.r * lo.r) * (0.30 * fwdL + 0.42 * backL) + (lo.g * lo.g) * (0.42 + 0.20 * mu * mu))
+  vec3 sunL = mix(vec3(1.06, 0.45, 0.19), vec3(1.30, 0.70, 0.28), sunward);
+  vec3 ambL = mix(vec3(0.070, 0.088, 0.160), vec3(0.150, 0.110, 0.130), sunward * (0.4 + 0.6 * low));
+  vec3 cL = sunL * ((lo.r * lo.r) * (0.30 * fwdL + 0.70 + 0.12 * max(-mu, 0.0)) + (lo.g * lo.g) * (0.20 + 0.12 * mu * mu))
           + ambL * (lo.b * lo.b);
   col = col * (1.0 - lo.a) + cL;
   return col;

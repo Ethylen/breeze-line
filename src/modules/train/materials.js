@@ -69,7 +69,7 @@ const vec3 BL_RED   = vec3(0.500, 0.011, 0.017);
 const vec3 BL_PALE  = vec3(0.640, 0.640, 0.610);
 const vec3 BL_ROOF  = vec3(0.470, 0.480, 0.480);
 const vec3 BL_BLACK = vec3(0.012, 0.013, 0.015);
-const vec3 BL_ANTH  = vec3(0.040, 0.043, 0.048);
+const vec3 BL_ANTH  = vec3(0.055, 0.058, 0.064);
 
 float blEdge(float v) { float w = max(fwidth(v), 1e-5); return smoothstep(-0.75 * w, 0.75 * w, v); }
 // groove across coordinate x (metres), half width w: returns (slope, darkening); fades out when sub-pixel
@@ -204,7 +204,7 @@ const PAINT_COLOR = /* glsl */`
   float streak = blNoise(vec2(P.z * 17.0 + uCar.w * 3.0, P.y * 0.9));
   float low = smoothstep(1.55, 0.45, P.y);
   float bogie = exp(-pow((abs(P.z) - 6.4) / 2.3, 2.0));
-  float dirt = low * (0.20 + 0.42 * n1 + 0.30 * bogie) + low * low * 0.25;
+  float dirt = low * (0.09 + 0.26 * n1 + 0.26 * bogie) + low * low * 0.12;
   // rain streaks below the glazing band and below the gutter
   float sBand = smoothstep(bandLo, bandLo - 0.5, P.y) * step(P.y, bandLo) * smoothstep(0.55, 0.9, streak) * 0.16;
   float sGut = smoothstep(3.18, 2.9, P.y) * step(P.y, 3.18) * smoothstep(0.5, 0.95, streak) * 0.10;
@@ -216,7 +216,7 @@ const PAINT_COLOR = /* glsl */`
   float noseDirt = (1.0 - smoothstep(0.0, 0.9, dn)) * (0.10 + 0.22 * n2) * smoothstep(3.3, 1.2, P.y);
   dirt = clamp(dirt + noseDirt + n2 * 0.05, 0.0, 0.85);
   roofDirt = clamp(roofDirt, 0.0, 0.8);
-  vec3 dustCol = mix(vec3(0.19, 0.145, 0.105), vec3(0.11, 0.075, 0.05), bogie * low);   // dry dust -> brake dust
+  vec3 dustCol = mix(vec3(0.150, 0.138, 0.122), vec3(0.085, 0.068, 0.056), bogie * low);   // dry dust -> brake dust
   col = mix(col, dustCol, dirt * 0.80);
   col = mix(col, vec3(0.050, 0.047, 0.045), roofDirt * roofM);
   col *= 1.0 - 0.75 * clamp(seamDark, 0.0, 1.0);
@@ -284,10 +284,10 @@ export function makeDetailMaterial(ctx, atlas, uniforms, { bogie = false } = {})
     ? 'blDirt = 0.42 + 0.30 * n1 + 0.18 * n2 - 0.25 * smoothstep(0.3, 0.9, vSurf.y);'
     : `float low = smoothstep(1.25, 0.30, P.y);
           float roof = smoothstep(3.3, 3.8, P.y);
-          blDirt = low * (0.38 + 0.4 * n1) + roof * (0.22 + 0.3 * n1) + 0.10 * n2 * (low + roof);
+          blDirt = low * (0.20 + 0.32 * n1) + roof * (0.22 + 0.3 * n1) + 0.10 * n2 * (low + roof);
           blDirt *= step(P.y, 1.0) + step(3.2, P.y) * step(1.44, abs(P.x) + step(3.6, P.y) * 9.0) + step(1.44, abs(P.x)) + step(9.2, abs(P.z));`}
           blDirt = clamp(blDirt, 0.0, 0.85) * (1.0 - step(0.01, vSurf.z));
-          vec3 dust = mix(vec3(0.115, 0.082, 0.058), vec3(0.20, 0.155, 0.115), n2);
+          vec3 dust = mix(vec3(0.095, 0.078, 0.064), vec3(0.165, 0.150, 0.130), n2);
           diffuseColor.rgb = mix(diffuseColor.rgb, dust, blDirt * 0.85);
         }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vSurf.x, 0.92, blDirt);')
@@ -329,17 +329,24 @@ export function makeGlassMaterial(ctx, car) {
         varying vec3 vPane; varying vec2 vPaneUv; varying vec3 vCamLocal; varying vec3 vGlassPos;
         varying vec3 vAxX; varying vec3 vAxY; varying vec3 vAxZ;`)
       .replace('#include <normal_fragment_maps>', /* glsl */`
+        // Which face of the pane is this? three.js draws transparent double-sided meshes in two passes
+        // (BackSide with the winding flipped, then FrontSide), so gl_FrontFacing alone is not enough.
+        #ifdef FLIP_SIDED
+          float blOutside = gl_FrontFacing ? 0.0 : 1.0;
+        #else
+          float blOutside = gl_FrontFacing ? 1.0 : 0.0;
+        #endif
         {
           // every pane sits at a very slightly different angle (and bows a little): reflections break up per window
           vec2 tilt = (vSurf.yz - 0.5) * 0.012 + vPaneUv * vec2(0.004, 0.003) * (vSurf.y - 0.3);
           vec3 tz = vAxZ, ty = vAxY;
           if (abs(dot(normal, vAxZ)) > 0.7) tz = vAxX;      // windscreen: tilt in x / y
-          normal = normalize(normal + (tz * tilt.x + ty * tilt.y) * (gl_FrontFacing ? 1.0 : -1.0));
+          normal = normalize(normal + (tz * tilt.x + ty * tilt.y) * (blOutside > 0.5 ? 1.0 : -1.0));
         }`)
       .replace('#include <opaque_fragment>', /* glsl */`
         {
           float kind = vSurf.x;
-          float outside = gl_FrontFacing ? 1.0 : 0.0;
+          float outside = blOutside;
           float nv = saturate(dot(normal, geometryViewDir));
           float fres = 0.045 + 0.955 * pow(1.0 - nv, 5.0);
           vec3 spec = totalSpecular;
@@ -387,7 +394,7 @@ export function makeGlassMaterial(ctx, car) {
             } else {
               float zc = mod(h.z + 0.9, 1.8) - 0.9;
               float win = step(abs(zc), 0.76) * step(abs(h.z), 4.4) * step(1.86, h.y) * step(h.y, 2.94);
-              cover = 1.0 - win;
+              cover = 1.0 - win * 0.6;                 // the far panes are tinted too
               inner = mix(vec3(0.21, 0.19, 0.16), vec3(0.30, 0.27, 0.23), smoothstep(2.9, 3.16, h.y)) * L;
             }
             // seat backs along both walls (blue moquette), with gaps between the bays
@@ -405,6 +412,12 @@ export function makeGlassMaterial(ctx, car) {
             }
             cover *= uGlass.x;
             inner *= uGlass.x;
+          }
+          // no interior module: hint at a dim cab behind the windscreen / cab side windows instead of
+          // looking straight through the car (dark trim, a faint glow from the desk low down)
+          if (outside > 0.5 && kind > 1.5 && kind < 2.5 && uGlass.x > 0.001) {
+            cover = 0.84 * uGlass.x;
+            inner = (vec3(0.014, 0.014, 0.016) + vec3(0.018, 0.030, 0.036) * smoothstep(0.0, -vPane.y, vPaneUv.y)) * uGlass.y;
           }
           // a faint warm veil from the lit interior even when the real one is present
           vec3 glow = vec3(0.060, 0.050, 0.036) * uGlass.y * outside * (kind < 1.5 ? 1.0 : 0.0) * (1.0 - cover);

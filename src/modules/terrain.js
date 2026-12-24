@@ -1,32 +1,68 @@
-// BASELINE terrain: one height-mapped grid with vertex colours. To be replaced by the real terrain.
-import * as THREE from 'three';
+// Terrain: beach, dunes, meadows, hills, headland cliffs, lagoon banks, sea bed and the far backdrop.
+//
+//   terrain/heights.js   height source (shared world inside the bounds, far capes + mountain ranges outside)
+//   terrain/geometry.js  crack-free LOD mesh on a lattice that follows the railway (6 chunks = 6 draw calls)
+//   terrain/maps.js      baked world map (per-pixel slope, terrain sun shadow, concavity) + detail textures
+//   terrain/material.js  the one procedural ground material (MeshStandardMaterial + onBeforeCompile)
+//   terrain/rocks.js     instanced boulders (headland, cliff foot, inlet mouth, beach)
+//
+// Publishes ctx.shared.terrain = { meshes, material, rocks, rockMaterial, heights, worldMap, sunVisibilityAt, stats }.
+import { createHeights } from './terrain/heights.js';
+import { buildTerrainGeometry } from './terrain/geometry.js';
+import { bakeWorldMap, makeDetailTextures } from './terrain/maps.js';
+import { createGroundMaterial } from './terrain/material.js';
 
 export async function create(ctx) {
-  const { scene, world, quality } = ctx;
-  const b = world.bounds;
-  const step = 7 / quality.terrainDetail;
-  const nx = Math.round((b.x1 - b.x0) / step), nz = Math.round((b.z1 - b.z0) / step);
-  const geo = new THREE.PlaneGeometry(b.x1 - b.x0, b.z1 - b.z0, nx, nz);
-  geo.rotateX(-Math.PI / 2);
-  geo.translate((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2);
-  const pos = geo.attributes.position;
-  const col = new Float32Array(pos.count * 3);
-  const c = {};
-  const sand = new THREE.Color(0.80, 0.66, 0.46), wet = new THREE.Color(0.42, 0.34, 0.26), grass = new THREE.Color(0.20, 0.30, 0.10), rock = new THREE.Color(0.30, 0.27, 0.24), tmp = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    world.classify(x, z, c);
-    pos.setY(i, c.h);
-    tmp.copy(grass);
-    tmp.lerp(sand, Math.max(c.beach, c.dune * 0.75));
-    if (c.h < 0.5) tmp.lerp(wet, 1 - Math.max(0, c.h) / 0.5);
-    tmp.lerp(rock, c.rock);
-    col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
+  const { THREE, scene, world, quality, renderer, CONFIG, GLSL, uniforms } = ctx;
+  const hf = ctx.shared.heightField;
+  const t0 = performance.now();
+
+  const heights = createHeights(world, hf);
+  const built = buildTerrainGeometry({ THREE, world, heights, quality });
+  const t1 = performance.now();
+
+  const worldMap = bakeWorldMap({ THREE, renderer, hf, CONFIG });
+  const t1b = performance.now();
+  const anisotropy = Math.min(quality.level >= 2 ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
+  const detail = makeDetailTextures({ THREE, quality, anisotropy });
+  const material = createGroundMaterial({ THREE, GLSL, uniforms, worldMap, hf, detail, quality });
+  const t2 = performance.now();
+
+  const group = new THREE.Group();
+  group.name = 'terrain';
+  const meshes = [];
+  for (const chunk of built.chunks) {
+    const mesh = new THREE.Mesh(chunk.geometry, material);
+    mesh.name = `terrain-${chunk.name}`;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;          // terrain self-shadowing is baked into the world map
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+    meshes.push(mesh);
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
-  mesh.receiveShadow = true; mesh.name = 'terrain-baseline';
-  scene.add(mesh);
+
+  // boulders (optional part: the terrain must still load if it fails)
+  let rocks = null;
+  try {
+    const { createRocks } = await import('./terrain/rocks.js');
+    rocks = createRocks({ ctx, heights, worldMap, detail, groundUniforms: material.userData.uniforms });
+    if (rocks) for (const m of rocks.meshes) group.add(m);
+  } catch (e) {
+    console.info('[terrain] rocks not available:', e.message);
+  }
+  scene.add(group);
+
+  const stats = {
+    triangles: built.triangles + (rocks ? rocks.triangles : 0), rocks: rocks ? rocks.counts : null,
+    drawCalls: meshes.length + (rocks ? rocks.meshes.length : 0),
+    msGeometry: Math.round(t1 - t0), msWorldMap: Math.round(t1b - t1), msDetail: Math.round(t2 - t1b), msTotal: Math.round(performance.now() - t0),
+  };
+  ctx.shared.terrain = {
+    group, meshes, material,
+    rocks: rocks ? rocks.meshes : [], rockMaterial: rocks ? rocks.material : null,
+    rockInstances: rocks ? rocks.instances : [],
+    heights, worldMap: worldMap.texture, sunVisibilityAt: worldMap.sunVisibilityAt, detail, stats,
+  };
+  if (ctx.debug?.still || ctx.params?.has?.('hud')) console.info('[terrain]', JSON.stringify(stats));
   return {};
 }

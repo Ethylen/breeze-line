@@ -27,7 +27,7 @@ const GW = (I1 - I0) / N, GH = (K1 - K0) / N;
 // Outer radius (metres from the camera corridor) of each level, per quality tier. The low tier has no
 // level 0 at all (3.4 m is its finest spacing, still two columns per formation shoulder).
 const LEVEL_RADIUS = {
-  low:    [0, 62, 170, 420, 1000, 2400, 1e9],
+  low:    [0, 54, 150, 370, 900, 2200, 1e9],
   medium: [26, 92, 240, 580, 1400, 3000, 1e9],
   high:   [38, 112, 290, 700, 1650, 3600, 1e9],
   ultra:  [46, 128, 330, 800, 1900, 4000, 1e9],
@@ -199,7 +199,8 @@ export function buildTerrainGeometry({ THREE, world, heights, quality }) {
 
   // ---- chunks ---------------------------------------------------------------------------------
   // near (levels 0-2) in four slabs along the line, then the middle distance, then the far backdrop
-  const SLABS = [180, 500, 820];
+  // (two slabs on the low tier: draw calls are what phones pay for)
+  const SLABS = quality.level === 0 ? [500, 1e9, 1e9] : [180, 500, 820];
   const chunkOf = (L, k0, size) => {
     if (L >= 5) return 5;
     if (L >= 3) return 4;

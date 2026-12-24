@@ -21,7 +21,8 @@ export function bakeCoast(ctx, spec) {
   const seed = (CONFIG.seed % 100000) + 300;
 
   const cell = quality.level >= 1 ? 3.0 : 4.0;
-  const X0 = world.bounds.x0, Z0 = world.bounds.z0;
+  // the sea bed bottoms out ~280 m off the shore; further out the swell is a plane wave and needs no baking
+  const X0 = Math.max(world.bounds.x0, -620), Z0 = world.bounds.z0;
   const nx = Math.ceil((260 - X0) / cell) + 1, nz = Math.ceil((world.bounds.z1 - Z0) / cell) + 1;
   const X1 = X0 + (nx - 1) * cell, Z1 = Z0 + (nz - 1) * cell;
   const n = nx * nz;

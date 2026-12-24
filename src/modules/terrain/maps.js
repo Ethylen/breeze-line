@@ -55,7 +55,7 @@ function sunVisibility(hf, sunDir) {
   const drop = stepLen * tanE;                // the shadow volume sinks this much per step
   const off = (aN / Math.abs(aM)) * (dM / dN); // minor-axis offset (texels) of the sunward sample
   const dir = aM < 0 ? 1 : -1;                // march away from the sun
-  const PENUMBRA = 0.28;                      // metres of shadow depth over which the edge fades
+  const PENUMBRA = 0.55;                      // metres of shadow depth over which the edge fades
   let prev = new Float32Array(nN), cur = new Float32Array(nN);
   for (let s = 0; s < nM; s++) {
     const m = dir > 0 ? s : nM - 1 - s;
@@ -98,11 +98,15 @@ function halve(src, w, h) {
 
 export function bakeWorldMap({ THREE, renderer, hf, CONFIG }) {
   const { nx, nz, dx, dz, data } = hf;
-  const vis = sunVisibility(hf, CONFIG.sun.dir);
+  // (softened: the bake resolution cannot hold the outline of a small dune's shadow, only its presence)
+  const vis = boxBlur(sunVisibility(hf, CONFIG.sun.dir), nx, nz, 1);
   // concavity at two scales (about 10 m and 45 m)
   const r1 = Math.max(2, Math.round(10 / dx)), r2 = Math.max(4, Math.round(45 / dx));
   const blurA = boxBlur(data, nx, nz, r1), blurB = boxBlur(data, nx, nz, r2);
 
+  // Slopes come from a lightly smoothed copy of the heights: plain central differences of the 2.4-3.8 m
+  // grid show every texel as a facet under the 6.5 degree sun (the dune ridges are close to the grid's limit).
+  const smooth = boxBlur(data, nx, nz, 1);
   const rgba = new Float32Array(nx * nz * 4);
   const ix = 0.5 / dx, iz = 0.5 / dz;
   for (let j = 0; j < nz; j++) {
@@ -112,8 +116,8 @@ export function bakeWorldMap({ THREE, renderer, hf, CONFIG }) {
     for (let i = 0; i < nx; i++) {
       const im = Math.max(0, i - 1), ip = Math.min(nx - 1, i + 1), o = (jo + i) * 4, h = data[jo + i];
       const wx = (i === 0 || i === nx - 1) ? 2 * ix : ix;
-      rgba[o] = (data[jo + ip] - data[jo + im]) * wx;
-      rgba[o + 1] = (data[jp + i] - data[jm + i]) * wz;
+      rgba[o] = (smooth[jo + ip] - smooth[jo + im]) * wx;
+      rgba[o + 1] = (smooth[jp + i] - smooth[jm + i]) * wz;
       rgba[o + 2] = vis[jo + i];
       rgba[o + 3] = clamp(0.6 * (blurA[jo + i] - h) / 1.2 + 0.4 * (blurB[jo + i] - h) / 5.0, -1, 1);
     }
@@ -211,8 +215,22 @@ function stampBlobs(field, size, rng, count, rMin, rMax, fn) {
   }
 }
 
+/** Tileable bilinear 2x upsample of a square field (for the smooth, low-frequency fields: 4x less noise work). */
+function upsample2(src, n) {
+  const N2 = n * 2, out = new Float32Array(N2 * N2);
+  for (let y = 0; y < N2; y++) {
+    const fy = (y - 0.5) / 2, y0 = Math.floor(fy), ty = fy - y0, ya = ((y0 + n) % n) * n, yb = ((y0 + 1 + n) % n) * n;
+    for (let x = 0; x < N2; x++) {
+      const fx = (x - 0.5) / 2, x0 = Math.floor(fx), tx = fx - x0, xa = (x0 + n) % n, xb = (x0 + 1 + n) % n;
+      out[y * N2 + x] = (src[ya + xa] * (1 - tx) + src[ya + xb] * tx) * (1 - ty) + (src[yb + xa] * (1 - tx) + src[yb + xb] * tx) * ty;
+    }
+  }
+  return out;
+}
+const smoothFbm = (size, opts) => upsample2(tileableFbm(size / 2, opts), size / 2);
+
 export function makeDetailTextures({ THREE, quality, anisotropy }) {
-  const size = quality.textureSize >= 1024 ? 512 : 256;
+  const size = quality.level >= 2 ? 512 : 256;
   const rng = makeRng(90210);
   const opts = { anisotropy };
 
@@ -233,8 +251,8 @@ export function makeDetailTextures({ THREE, quality, anisotropy }) {
 
   // ---- wind ripples: crests run along v, the wind blows along +u ---------------------------------
   // (asymmetric profile: long windward slope, short lee slope; a warped phase makes the crests fork and wander)
-  const warp = tileableFbm(size, { cells: 3, octaves: 4, seed: 71 });
-  const amp = tileableFbm(size, { cells: 4, octaves: 3, seed: 83 });
+  const warp = smoothFbm(size, { cells: 3, octaves: 4, seed: 71 });
+  const amp = smoothFbm(size, { cells: 4, octaves: 3, seed: 83 });
   const grain = tileableFbm(size, { cells: 48, octaves: 2, seed: 97, gain: 0.6 });
   const ripple = new Float32Array(size * size);
   const PERIODS = 11;
@@ -250,7 +268,7 @@ export function makeDetailTextures({ THREE, quality, anisotropy }) {
   const sand = packHeightTexture(THREE, ripple, size, SLOPE_RANGE.sand, grain, opts);
 
   // ---- lumpy, pocked ground (trodden dry sand, clods, tufts); A = pebbles / shell debris ---------
-  const lump = tileableFbm(size, { cells: 5, octaves: 5, seed: 113 });
+  const lump = smoothFbm(size, { cells: 5, octaves: 5, seed: 113 });
   const bump = new Float32Array(size * size);
   for (let i = 0; i < bump.length; i++) bump[i] = 0.5 + 0.55 * (lump[i] - 0.5);
   // footprints / pocks: a dimple with a raised rim
@@ -262,9 +280,9 @@ export function makeDetailTextures({ THREE, quality, anisotropy }) {
 
   // ---- rock: blocky relief with cracks; A = broad colour variation ----------------------------
   const rA = tileableFbm(size, { cells: 4, octaves: 6, seed: 131, ridged: true });
-  const rB = tileableFbm(size, { cells: 3, octaves: 5, seed: 149 });
+  const rB = smoothFbm(size, { cells: 3, octaves: 5, seed: 149 });
   const rC = tileableFbm(size, { cells: 6, octaves: 4, seed: 163 });
-  const rT = tileableFbm(size, { cells: 2, octaves: 5, seed: 177 });
+  const rT = smoothFbm(size, { cells: 2, octaves: 4, seed: 177 });
   const rockH = new Float32Array(size * size);
   for (let i = 0; i < rockH.length; i++) {
     const crack = 1 - smoothstep(0.0, 0.035, Math.abs(rC[i] - 0.5));   // thin fracture lines along a noise iso-contour

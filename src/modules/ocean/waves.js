@@ -7,6 +7,9 @@
 //   2. a handful of deep-water Gerstner components (a secondary swell + wind sea aligned with the shared
 //      wind) that die out in the shallows and in sheltered water;
 //   3. texture-space ripple layers (fragment shader only, see bake.js / shaders.js).
+//
+// swellFnGLSL() is the single definition of the primary swell, pasted into both shader stages;
+// makeWaveHeight() is its CPU twin (boats, birds).
 export const G = 9.81;
 const TAU = Math.PI * 2;
 
@@ -20,7 +23,7 @@ export function makeWaveSpec(CONFIG, makeRng) {
     T, omega: TAU / T,
     c0: G * T / TAU,            // deep-water phase speed (10.1 m/s, wavelength 66 m)
     dir: unit([0.9, -0.44]),    // comes in from the sun's quarter, ~26 deg off the shore normal
-    amp: 0.26,                  // deep-water amplitude (m)
+    amp: 0.38,                  // deep-water amplitude (m)
     refDepth: 9.0,              // shoaling (Green's law) is measured from this depth
     breakRatio: 0.42,           // amplitude / depth at which a crest breaks
     runup: 0.34,                // mean vertical run-up of the swash above still water (m)
@@ -104,4 +107,108 @@ void ocCompsSlope(vec2 xz, float t, float atten, vec2 dpx, vec2 dpy, inout vec2 
   float fp, fade, th, a;
 ${body}
 }`;
+}
+
+/**
+ * The primary swell, surf and swash (both shader stages). Needs GLSL.common, swellGLSL() and the uniforms
+ * uField / uAux / uCoastRect.
+ *
+ * Phase:  ph = (t - arrival time) / T.  fract(ph) = "age" a: 0 when a crest front passes, -> 1 just before the next.
+ * The crest index floor(ph) is constant between two fronts, so every wave gets its own size along the crest
+ * (sets, sections that break earlier) and its own run-up on the beach.
+ */
+export function swellFnGLSL() {
+  return /* glsl */`
+uniform sampler2D uField;     // delay, d(arrival)/dx, d(arrival)/dz, bed height
+uniform sampler2D uAux;       // sun visibility, rocky shore, sea grass, exposure
+uniform vec4 uCoastRect;      // x0, z0, 1/width, 1/depth of the baked coastal fields
+
+void ocCoast(vec2 xz, out vec4 fld, out vec4 aux) {
+  vec2 uv = (xz - uCoastRect.xy) * uCoastRect.zw;
+  vec2 q = abs(uv - 0.5) - 0.5;
+  float outside = smoothstep(0.0, 0.03, max(q.x, q.y));       // beyond the baked area: open, deep sea
+  fld = texture2D(uField, uv);
+  aux = texture2D(uAux, uv);
+  fld.a = mix(fld.a, -22.0, outside);
+  fld.gb = mix(fld.gb, SW_DIR / SW_C0, outside);
+  aux = mix(aux, vec4(1.0, 0.0, 0.0, 1.0), outside);
+}
+
+struct OcSwell {
+  float eta;      // elevation of the swell (m)
+  vec2  slope;    // its gradient
+  float sheet;    // thickness of the swash sheet lying on the beach face (m)
+  float age;      // 0..1 since the last front passed
+  float rel;      // wave size relative to the breaking limit (> 1: broken)
+  float steep;    // 0 = sine swell .. 1 = bore
+  float k;        // swash: 1 at still-water level .. 0 at the limit of this wave's run-up
+  float x;        // swash: 0 when the front arrives .. 1 when the sheet has drained away
+  float amp;      // local amplitude (m)
+};
+
+const float OC_FRONT = 0.07;   // share of the period taken by the steep front of a bore
+
+OcSwell ocSwell(vec2 xz, float t, vec4 fld, float expo) {
+  OcSwell s;
+  float h = fld.a, d = max(-h, 0.0);
+  float ph = (t - dot(xz, SW_DIR) / SW_C0 - fld.r) / SW_T;
+  float n = floor(ph), a = ph - n;
+  float along = dot(xz, vec2(-SW_DIR.y, SW_DIR.x)) * 0.021;
+  // size of this wave: value noise whose lattice rows are the crests, so it only changes in the troughs
+  float m = 0.70 + 0.60 * blNoise(vec2(along, ph));
+  float Ag = SW_AMP * m * expo * pow(SW_REF_DEPTH / clamp(d, 0.25, SW_REF_DEPTH), 0.25);   // shoaling (Green's law)
+  float cap = SW_BREAK * (d + 0.10);                                                       // depth-limited once broken
+  s.rel = Ag / cap;
+  s.amp = min(Ag, cap);
+  s.steep = smoothstep(0.40, 1.0, s.rel);
+  s.age = a;
+
+  // profile: cosine swell -> bore (steep front in the last OC_FRONT of the cycle, then a decaying back)
+  float th = 6.2831853 * a;
+  float back = 1.30 * exp(-3.4 * a);
+  float pB = back - 0.30, dB = -3.4 * back;
+  float u = (a - (1.0 - OC_FRONT)) / OC_FRONT;
+  if (u > 0.0) {
+    float lo = 1.30 * exp(-3.4 * (1.0 - OC_FRONT)) - 0.30;
+    pB = mix(lo, 1.0, u * u * (3.0 - 2.0 * u));
+    dB = (1.0 - lo) * 6.0 * u * (1.0 - u) / OC_FRONT;
+  }
+  float p = mix(cos(th), pB, s.steep), dp = mix(-6.2831853 * sin(th), dB, s.steep);
+  s.eta = s.amp * p;
+  s.slope = -(s.amp * dp / SW_T) * fld.gb;
+
+  // swash: behind each front a thin sheet runs up the sand as far as this wave's run-up, then drains back
+  float R = SW_RUNUP * expo * (0.30 + 1.40 * blNoise(vec2(along, n)));
+  s.k = clamp(1.0 - h / max(R, 1e-3), 0.0, 1.0);
+  float wetFrac = 0.12 + 0.80 * s.k;                          // the lower beach stays wet longer
+  s.x = a / wetFrac;
+  s.sheet = SW_SHEET * sqrt(s.k) * pow(max(1.0 - s.x, 0.0), 1.5) * expo;
+  return s;
+}
+`;
+}
+
+/** CPU approximation of the surface height (primary swell + deep-water components), for boats and birds. */
+export function makeWaveHeight(spec, coast, vnoise2) {
+  const sw = spec.swell, c = { delay: 0, h: -22, exposure: 1 };
+  const FRONT = 0.07, lo = 1.3 * Math.exp(-3.4 * (1 - FRONT)) - 0.3;
+  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return function waveHeightAt(x, z, t) {
+    coast.sample(x, z, c);
+    const d = Math.max(-c.h, 0), expo = c.exposure;
+    const ph = (t - (x * sw.dir[0] + z * sw.dir[1]) / sw.c0 - c.delay) / sw.T;
+    const a = ph - Math.floor(ph);
+    const along = (-x * sw.dir[1] + z * sw.dir[0]) * 0.021;
+    const m = 0.70 + 0.60 * vnoise2(along, ph, 5);           // same statistics as the GPU version, not the same hash
+    const Ag = sw.amp * m * expo * Math.pow(sw.refDepth / Math.min(sw.refDepth, Math.max(d, 0.25)), 0.25);
+    const cap = sw.breakRatio * (d + 0.10);
+    const steep = sstep(0.40, 1.0, Ag / cap);
+    let pB = 1.3 * Math.exp(-3.4 * a) - 0.3;
+    const u = (a - (1 - FRONT)) / FRONT;
+    if (u > 0) pB = lo + (1 - lo) * u * u * (3 - 2 * u);
+    let y = Math.min(Ag, cap) * (Math.cos(TAU * a) * (1 - steep) + pB * steep);
+    const atten = expo * sstep(0.1, 2.5, d);
+    for (const k of spec.comps) y += atten * k.amp * Math.cos((x * k.dir[0] + z * k.dir[1]) * k.k - k.omega * t + k.phase);
+    return Math.max(y, c.h);
+  };
 }
