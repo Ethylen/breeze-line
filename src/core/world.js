@@ -310,7 +310,7 @@ export function inletMask(x, z) {
 // ------------------------------------------------------------------------------------------------
 const BUMPS = [
   // x, z, radius, height, ruggedness  (headlands and feature hills)
-  { x: -178, z: 762, r: 78, h: 25, rug: 0.5 },     // lighthouse headland
+  { x: -178, z: 762, r: 78, h: 22, rug: 0.5, cliff: 11 },     // lighthouse headland
   { x: -150, z: 720, r: 55, h: 12, rug: 0.4 },
   { x: -70, z: -760, r: 240, h: 58, rug: 0.6 },    // southern cape closing the bay
   { x: -40, z: 1900, r: 300, h: 70, rug: 0.6 },    // northern cape
@@ -362,13 +362,23 @@ function naturalHeight(x, z) {
       const g = Math.exp(-d2 * 1.6);
       const rough = 1 + b.rug * (ridged2(x / 46, z / 46, 4, SEED + 31 + i) - 0.5);
       h += b.h * g * rough;
+      // sea cliffs: a steep rock step around the seaward flanks of a headland
+      if (b.cliff) {
+        const edge = 0.30 + 0.07 * noise2(x / 23, z / 23, SEED + 51 + i);
+        h += b.cliff * smoothstep(edge, edge + 0.075, g) * smoothstep(b.x + 70, b.x + 15, x);
+      }
     }
   }
-  // tidal inlet / lagoon
-  const im = inletMask(x, z);
-  if (im > 0) {
-    const bed = inlet.bedY + 0.5 * noise2(x / 17, z / 17, SEED + 41);
-    h = mix(h, Math.min(h, bed), im);
+  // tidal inlet / lagoon: a deep channel, a nearly flat intertidal shelf (mud flats), then the bank
+  const hw = inlet.halfWidth(x);
+  if (hw > 1.5) {
+    const r = Math.abs(z - inlet.zc(x)) / hw;
+    if (r < 1.1) {
+      const bed = inlet.bedY + 0.5 * noise2(x / 17, z / 17, SEED + 41);
+      const shelf = mix(-0.35, 0.55, smoothstep(0.42, 0.86, r)) + 0.12 * noise2(x / 9, z / 9, SEED + 42);
+      const target = mix(shelf, bed, 1 - smoothstep(0.28, 0.48, r));
+      h = mix(h, Math.min(h, target), 1 - smoothstep(0.84, 1.08, r));
+    }
   }
   return h;
 }
