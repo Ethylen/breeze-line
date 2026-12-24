@@ -11,32 +11,31 @@ vec3 blSkyColor(vec3 dir) {
   float mu = dot(dir, BL_SUN_DIR);
   vec2 dh = normalize(dir.xz + vec2(1e-5));
   float az = dot(dh, normalize(BL_SUN_DIR.xz)) * 0.5 + 0.5;        // 1 = towards the sun, 0 = anti-solar
+  float az2 = az * az;
 
-  // vertical structure
-  vec3 zenith = vec3(0.030, 0.072, 0.220);
-  vec3 upper  = vec3(0.095, 0.170, 0.400);
-  vec3 col = mix(upper, zenith, pow(yc, 0.55));
+  // the blue dome: deep overhead, paler lower down
+  vec3 col = mix(vec3(0.088, 0.150, 0.325), vec3(0.030, 0.066, 0.200), pow(yc, 0.62));
 
-  // horizon band: warm towards the sun, dusty rose to the sides, cool violet opposite (belt of Venus)
-  vec3 hzSun  = vec3(1.15, 0.46, 0.115);
-  vec3 hzSide = vec3(0.56, 0.30, 0.235);
-  vec3 hzAnti = vec3(0.245, 0.225, 0.36);
-  vec3 hz = mix(hzAnti, hzSide, smoothstep(0.0, 0.62, az));
-  hz = mix(hz, hzSun, pow(az, 3.2));
-  float band = exp(-yc * mix(8.5, 5.0, az));                        // taller glow on the sun side
-  col = mix(col, hz, band);
+  // middle layer, a broad wash up to ~25 degrees: cream-gold towards the sun, dusty rose to the sides,
+  // the pink "belt of Venus" opposite the sun
+  vec3 mid = mix(vec3(0.520, 0.360, 0.430), vec3(0.500, 0.400, 0.400), smoothstep(0.0, 0.55, az));
+  mid = mix(mid, vec3(1.000, 0.700, 0.380), az2 * az);
+  col = mix(col, mid, exp(-yc * mix(5.2, 3.3, az2)) * mix(0.86, 0.97, az2));
 
-  // pale yellow-green transition layer above the glow (classic sunset gradient)
-  vec3 lemon = vec3(0.78, 0.63, 0.34);
-  col = mix(col, lemon, 0.30 * pow(az, 2.0) * exp(-pow((yc - 0.16) / 0.11, 2.0)));
+  // horizon layer, the last few degrees: orange towards the sun, mauve-grey to the sides, the dusky
+  // blue-grey of the coming night opposite
+  vec3 hz = mix(vec3(0.250, 0.265, 0.385), vec3(0.560, 0.330, 0.270), smoothstep(0.0, 0.62, az));
+  hz = mix(hz, vec3(1.220, 0.500, 0.130), az2 * az2);
+  col = mix(col, hz, exp(-yc * mix(24.0, 15.0, az2)));
 
-  // forward scattering halo around the sun (no hard disc here)
+  // forward scattering around the sun (no hard disc here): wide aureole + tight corona
   float m = max(mu, 0.0);
-  float halo = 0.10 * pow(m, 6.0) + 0.30 * pow(m, 48.0) + 1.5 * pow(m, 520.0);
-  col += vec3(1.70, 0.74, 0.25) * halo;
+  float m8 = pow(m, 8.0);
+  float m64 = m8 * m8; m64 *= m64; m64 *= m64;
+  col += vec3(1.50, 0.70, 0.26) * (0.13 * m8 + 0.34 * m64) + vec3(1.70, 1.00, 0.46) * 1.4 * pow(m64, 9.0);
 
-  // darker, slightly redder just at the horizon line (thick atmosphere), and the lower hemisphere
-  col *= mix(vec3(0.80, 0.70, 0.66), vec3(1.0), smoothstep(0.0, 0.05, yc));
+  // thick air right at the horizon line: dimmer and redder; and the lower hemisphere
+  col *= mix(vec3(0.78, 0.68, 0.64), vec3(1.0), smoothstep(0.0, 0.045, yc));
   if (y < 0.0) {
     vec3 ground = col * vec3(0.52, 0.50, 0.55);
     col = mix(col, ground, smoothstep(0.0, -0.25, y));
