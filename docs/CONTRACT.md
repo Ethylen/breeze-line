@@ -240,6 +240,8 @@ node tools/shot.mjs --out shots/<module>/seq.png --seq 2,12,22,32,42,52 --cam se
   own are not your problem.
 - `--q low|medium|high|ultra` (default medium) · `--size WxH` (default 960x540) · `--nopost`
 - `--live N` runs the real animated loop for N seconds (use it to catch per-frame errors in `update`).
+  UI stays visible in this mode. Add `--start T` to begin the ride clock at T (e.g. `--live 6 --start 58` shows the
+  arrival and the end card). `--ui` screenshots the title screen (no autostart).
 - The tool prints page console errors/warnings (shader compile errors appear here) and draw-call/triangle counts.
 - Rendering is software WebGL: a frame takes seconds. Keep shots ≤ 1280x720, run **one shot process at a
   time**, and write only into `shots/<module>/`.

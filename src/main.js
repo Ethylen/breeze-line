@@ -25,6 +25,7 @@ const DEBUG = {
   skip: params.get('skip') ? params.get('skip').split(',') : [],
   base: params.get('base') ? params.get('base').split(',') : [],   // load these modules from src/modules/baseline/
   autostart: params.has('autostart'),
+  startAt: num('start', 0),                     // with autostart: begin the ride clock at this time
   nopost: params.has('nopost'),
   hud: params.has('hud'),
   w: num('w', 0), h: num('h', 0),
@@ -78,7 +79,7 @@ async function boot() {
     muted: false,
     on: events.on, emit: events.emit,
     /** Begin the ride (call from a user gesture so audio can start). */
-    start() { if (app.state === 'riding') return; rideClock = 0; setState('riding'); },
+    start() { if (app.state === 'riding') return; rideClock = firstStart ? DEBUG.startAt : 0; firstStart = false; setState('riding'); },
     replay() { rideClock = 0; setState('riding'); },
     /** Back to the title/attract state. */
     reset() { rideClock = TITLE_TIME; setState('title'); },
@@ -95,6 +96,7 @@ async function boot() {
   };
   const TITLE_TIME = -1; // ride time shown while waiting on the title screen (train at the platform, doors open)
   let rideClock = TITLE_TIME;
+  let firstStart = true;
   function setState(s) { if (app.state === s) return; app.state = s; events.emit('state', s); }
 
   const uniforms = {

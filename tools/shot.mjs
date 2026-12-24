@@ -9,6 +9,7 @@
 //          --base a,b (load the stable baseline copy of those modules from src/modules/baseline/)
 //          --q low|medium|high|ultra  --size WxH (default 960x540)  --nopost  --ui (keep UI visible, no still mode)
 //          --wait ms (extra wait, default 0)  --live seconds (run the real loop with autostart and capture at the end)
+//          --start T (with --live: start the ride clock at T, e.g. --live 6 --start 58 to see the arrival and end card)
 // Prints console errors/warnings from the page and renderer statistics (draw calls, triangles).
 // Runs on software WebGL, so a frame can take several seconds: be patient, keep sizes modest.
 import { createRequire } from 'node:module';
@@ -62,7 +63,7 @@ const q = new URLSearchParams();
 const times = args.seq ? String(args.seq).split(',').map(Number) : [args.t !== undefined ? Number(args.t) : 0];
 const live = args.live !== undefined;
 if (!live && !args.ui) q.set('t', String(times[0]));
-if (live) q.set('autostart', '1');
+if (live) { q.set('autostart', '1'); if (args.start !== undefined) q.set('start', String(args.start)); }
 for (const k of ['cam', 'campos', 'look', 'fov', 'modules', 'skip', 'base', 'q']) if (args[k] !== undefined && args[k] !== true) q.set(k, String(args[k]));
 if (args.nopost) q.set('nopost', '1');
 if (!q.has('q')) q.set('q', 'medium');
