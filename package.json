@@ -1,0 +1,13 @@
+{
+  "name": "train-study",
+  "private": true,
+  "type": "module",
+  "description": "Breeze Line - a one-minute realistic coastal train ride at sunset, built with three.js",
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "shot": "node tools/shot.mjs"
+  },
+  "devDependencies": {
+    "three": "^0.188.0"
+  }
+}

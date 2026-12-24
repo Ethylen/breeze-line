@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Breeze Line — a one-minute coastal train ride at sunset</title>
+<meta name="claude:search" content="Breeze Line is a realistic real-time 3D train ride built with three.js. Press Begin and a red electric train leaves a small seaside station, runs along a beach, dunes and a tidal inlet at sunset, and arrives at the next station about one minute later. You can switch between cinematic, window-seat, driver's cab and drone cameras. Also known as a WebGL train simulator, coastal railway scene, or sunset beach train journey.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0f1a">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="view" aria-label="3D view of the train ride"></canvas>
+  <!-- UI layers are created by src/modules/ui.js inside #ui -->
+  <div id="ui"></div>
+  <div id="loader" role="status" aria-live="polite">
+    <div class="loader-title">Breeze Line</div>
+    <div class="loader-track"><div class="loader-bar" data-bar></div></div>
+    <div class="loader-label" data-label>Loading…</div>
+  </div>
+  <div id="fatal" hidden></div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
