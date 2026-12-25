@@ -22,6 +22,14 @@ export function lin(hex, k = 1) {
 /** Palette colour as a tint for a texture layer whose mean albedo is roughly `mean` (keeps the hue, tames the value). */
 export const hue = (hex, gain = 1, mean = 0.5) => lin(hex).map((c) => Math.min(2.2, c * gain / mean));
 
+// ---- shadow stand-ins -----------------------------------------------------------------------------
+// Detail built inside b.noCast() casts no shadow; a plain box with the same hull, in the invisible 'caster' bucket,
+// casts for it. (uv0 is set so that these primitives draw no random numbers.) Nothing on the low tier: no shadows.
+const CAST = { b: 'caster', layer: 0, tint: [0, 0, 0], rough: 1, metal: 0, emis: 0, uv0: [0, 0] };
+export function casterBox(b, x0, y0, z0, x1, y1, z1, faces) { if (!b.low) b.box(x0, y0, z0, x1, y1, z1, CAST, faces); }
+export function casterQuad(b, p0, p1, p2, p3) { if (!b.low) b.quad(p0, p1, p2, p3, CAST); }
+export function casterTri(b, p0, p1, p2) { if (!b.low) b.tri(p0, p1, p2, CAST); }
+
 // =================================================================================================
 // Platforms
 // =================================================================================================
@@ -54,11 +62,22 @@ export function checkerFloor(b, x0, x1, z0, z1, stA, stB, cell, holes = []) {
   if (b.low) cell *= 1.5;                                 // larger slabs on the low tier (a quad per slab)
   const nx = Math.max(1, Math.round((x1 - x0) / cell)), nz = Math.max(1, Math.round((z1 - z0) / cell));
   const dx = (x1 - x0) / nx, dz = (z1 - z0) / nz;
+  // Low tier: a slab this large shows several of the texture's own joints (the masonry courses of the stone layer,
+  // the 1 m joints of the concrete layer), each at a random offset, which reads as broken L-shaped patches. There
+  // both tones use the concrete layer, mapped so that every slab lies between two of its joints: one clean slab.
+  const ts = Math.max(2.6, Math.max(dx, dz) / 0.3);
+  const dark = b.low ? { ...stA, tint: [stB.tint[0] * 0.89, stB.tint[1] * 0.9, stB.tint[2] * 0.92] } : stB;
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const xa = x0 + i * dx, za = z0 + j * dz, xc = xa + dx / 2, zc = za + dz / 2;
     if (holes.some((h) => xc > h.x0 && xc < h.x1 && zc > h.z0 && zc < h.z1)) continue;
-    const st = (i + j) % 2 ? stA : stB, k = 0.93 + 0.14 * b.rng();
-    b.quad([xa, 0, za + dz], [xa + dx, 0, za + dz], [xa + dx, 0, za], [xa, 0, za], { ...st, tint: st.tint.map((c) => c * k) });
+    const st = (i + j) % 2 ? stA : dark, k = 0.93 + 0.14 * b.rng();
+    let uv = null;
+    if (b.low) {
+      // concrete layer: joints at u = 0, 0.5, darkened for 0.1 on both sides; v is free
+      const r0 = b.rng(), v0 = b.rng(), u0 = (r0 < 0.5 ? 0 : 0.5) + 0.1 + (r0 * 2 % 1) * Math.max(0, 0.3 - dx / ts), du = dx / ts, dv = dz / ts;
+      uv = [[u0, v0 + dv], [u0 + du, v0 + dv], [u0 + du, v0], [u0, v0]];
+    }
+    b.quad([xa, 0, za + dz], [xa + dx, 0, za + dz], [xa + dx, 0, za], [xa, 0, za], { ...st, tint: st.tint.map((c) => c * k) }, uv);
   }
 }
 
@@ -348,10 +367,10 @@ export function islandRoof(b, k) {
   for (const s of [-1, 1]) {
     const xe = xc + s * hw;
     b.quad([xe, ye - th - 0.06, za], [xe, ye - th - 0.06, zb], [xe, ye + 0.03, zb], [xe, ye + 0.03, za], fas);
-    scallops(b, xe + s * 0.014, ye - th - 0.03, za, zb, 0.36, k.valA, k.valB);
+    b.noCast(() => scallops(b, xe + s * 0.014, ye - th - 0.03, za, zb, 0.36, k.valA, k.valB));   // the fascia casts
     for (const z of [za, zb]) b.quad([xe, ye - th - 0.06, z], [xc, yc - th - 0.06, z], [xc, yc + 0.03, z], [xe, ye + 0.03, z], fas);
     // edge roll of the zinc
-    b.tube([[xe, ye + 0.035, za], [xe, ye + 0.035, zb]], 0.03, 5, k.zinc, true);
+    b.noCast(() => b.tube([[xe, ye + 0.035, za], [xe, ye + 0.035, zb]], 0.03, 5, k.zinc, true));
   }
   // riveted box girder along the column line
   const ytop = yc - th - 0.3;
@@ -376,15 +395,15 @@ export function islandRoof(b, k) {
       const pts = [];
       const nq = b.low ? 3 : 6;
       for (let q = 0; q <= nq; q++) { const a = (q / nq) * Math.PI / 2; pts.push([xc + s * (0.1 + (1 - Math.cos(a)) * 1.3), ytop - 1.1 + Math.sin(a) * (1.0 + 1.3 * slope), z]); }
-      b.tube(pts, 0.026, b.low ? 3 : 5, k.steel);
+      b.noCast(() => b.tube(pts, 0.026, b.low ? 3 : 5, k.steel));
     }
     if (!b.low) for (const s of [-1, 1]) {
       if ((s < 0 && i === 0) || (s > 0 && i === cols.length - 1)) continue;
       const pts = [];
       for (let q = 0; q <= 5; q++) { const a = (q / 5) * Math.PI / 2; pts.push([xc, ytop - 0.75 + Math.sin(a) * 0.75, z + s * (0.1 + (1 - Math.cos(a)) * 0.75)]); }
-      b.tube(pts, 0.02, 4, k.steel);
+      b.noCast(() => b.tube(pts, 0.02, 4, k.steel));
     }
-    if (i % 2 === 1) b.tube([[xc + 0.14, ytop, z + 0.2], [xc + 0.14, 0, z + 0.2]], 0.04, 5, k.zinc);      // downpipe
+    if (i % 2 === 1) b.noCast(() => b.tube([[xc + 0.14, ytop, z + 0.2], [xc + 0.14, 0, z + 0.2]], 0.04, 5, k.zinc));      // downpipe
   });
   for (const s of [-1, 1]) for (const f of [0.36, 0.7, 0.97]) {
     const x = xc + s * hw * f, y = yc + (ye - yc) * f - th;
@@ -509,8 +528,13 @@ export function mastLight(b, metal, o = {}) {
 // =================================================================================================
 /** Platform bench: furniture.bench, or on the low tier plain end frames, one seat board and one back board. */
 export function benchC(b, wood, iron, len = 2.0) {
-  if (!b.low) { bench(b, wood, iron, len); return; }
   const hz = len / 2, slat = { ...wood, rot: false, ts: 0.9 };
+  if (!b.low) {
+    b.noCast(() => bench(b, wood, iron, len));
+    casterBox(b, -0.24, 0.435, -hz, 0.215, 0.465, hz);                       // seat and back as two slabs
+    b.push().translate(0.193, 0.53, 0).rotateZ(-0.16); casterBox(b, -0.014, 0, -hz, 0.014, 0.33, hz); b.pop();
+    return;
+  }
   for (const z of [-hz + 0.12, hz - 0.12]) {
     b.box(-0.255, 0, z - 0.02, -0.215, 0.64, z + 0.02, iron, 'xXzZ');
     b.box(0.165, 0, z - 0.02, 0.205, 0.86, z + 0.02, iron, 'xXzZ');

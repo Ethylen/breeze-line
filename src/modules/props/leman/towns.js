@@ -20,6 +20,7 @@ export function buildTowns(L, parts) {
   const track = world.track;
   const cv = {}, nr = {};
   const list = [];                                         // published footprints { x, z, r, top }
+  const foot = L.footprints || (L.footprints = []);        // exact rectangles { x, z, w, d, yaw } of everything built (lineside.js)
   const keepOut = [];
   for (const lm of world.landmarks) if (!lm.onWater) keepOut.push({ x: lm.x, z: lm.z, r: lm.r + 3 });
   const p = world.poi;
@@ -82,8 +83,10 @@ export function buildTowns(L, parts) {
       o.storeys = 2; o.roof = 'hip'; o.hip = 0.85; o.roofH = roofH = Math.min(o.w, o.d) * 0.3; o.eaves = 0.5; o.chimneys = Math.min(o.chimneys || 0, 1);
       if (o.yBase + o.storeys * o.storeyH + 0.35 + roofH > cap) return false;
     }
+    if (o.fitSkip) o.fitSkip(o);                           // (the storeys are final only now)
     const top = addBuilding(b, o);
     list.push({ x: o.x, z: o.z, r: Math.hypot(o.w, o.d) / 2, top });
+    foot.push({ x: o.x, z: o.z, w: o.w, d: o.d, yaw: o.yaw || 0 });
     return true;
   }
 
@@ -130,6 +133,10 @@ export function buildTowns(L, parts) {
         const mans = r3 < 0.72;
         const slate = SLATE[(rng() * SLATE.length) | 0], tile = TILE[(rng() * TILE.length) | 0];
         let nBuilt = 0;
+        // what stands at each end of the two long rows ([side][end] -> { eave, mans }): an end building may leave out
+        // a side wall only where a row really covers it (rows are missing in the 25 m strip by the line, under the
+        // height limits and at the edge of town, and may be lower than the end building)
+        const rowAt = [[null, null], [null, null]];
         // the two long rows
         for (const side of [-1, 1]) {
           const nSeg = detail ? 2 + (rng() < 0.5 ? 1 : 0) : 1;
@@ -146,6 +153,11 @@ export function buildTowns(L, parts) {
               storeys: baseSt + (q < 0.25 ? -1 : q > 0.85 ? 1 : 0), storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd,
               lit: far ? 0.1 : 0.08, roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4,
               chimneys: detail ? (low ? 1 : 2 + ((q * 10) | 0) % 2) : 0, rng,
+              fitSkip: (o) => {
+                const info = { eave: o.yBase + o.storeys * o.storeyH + 0.35, mans: o.roof === 'mansard' };
+                if (k === 0) rowAt[side < 0 ? 0 : 1][0] = info;
+                if (k === nSeg - 1) rowAt[side < 0 ? 0 : 1][1] = info;
+              },
             }, t, rng, 2)) nBuilt++;
             // under the sun's path to the platforms nothing tall may stand: that plot is a strip of public garden
             else if (st.cap < 1e6 && detail) parkBlock(L, b, wx, wz, dep + 5, len - 1.5, byaw, st.cap - 0.3, L.seed + 77 * ia + 13 * il + 5 * k + side, { list, fine: dTrack < 110, trees: 1 });
@@ -161,7 +173,18 @@ export function buildTowns(L, parts) {
           put(b, {
             x: wx, z: wz, w: wEnd, d: dep, yaw: byaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
             storeys: baseSt, storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd, lit: 0.08,
-            roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4, chimneys: detail ? 1 : 0, rng, skipWalls: 2 | 8,
+            roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4, chimneys: detail ? 1 : 0, rng, skipWalls: 0,
+            fitSkip: (o) => {
+              const eave = o.yBase + o.storeys * o.storeyH + 0.35, ei = end < 0 ? 0 : 1;
+              let walls = 0, slopes = 0;
+              for (const [si, bit] of [[0, 8], [1, 2]]) {            // wall 8 faces the -x row, wall 2 the +x row
+                const nb = rowAt[si][ei];
+                if (!nb || nb.eave < eave - 0.05) continue;
+                walls |= bit;
+                if (o.roof !== 'mansard' || nb.eave >= eave + 3.4) slopes |= bit;
+              }
+              o.skipWalls = walls; o.skipRoof = slopes;
+            },
           }, t, rng, 2);
         }
       }

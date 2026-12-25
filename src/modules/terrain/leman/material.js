@@ -7,6 +7,7 @@
 import { SLOPE_RANGE } from '../maps.js';
 import { terrainShaderCommon } from '../material.js';
 import { PARCEL } from './params.js';
+import { urbanShader, trackXTexture } from './urban.js';
 
 export const AIR_HAZE = { start: 1400, k: 0.00007 };
 export const GROUND_AMBIENT_LIFT = 2.3;
@@ -33,6 +34,7 @@ export function createLemanGroundMaterial({ THREE, GLSL, uniforms, worldMap, hf,
     uGround: { value: detail.ground },
     uRock: { value: detail.rock },
     uParcel: { value: parcelTex },
+    uTrackX: { value: trackXTexture(THREE, world) },
     uTime: uniforms.uTime,
   };
   material.userData.uniforms = U;
@@ -56,6 +58,7 @@ const vec3 LM_STONE       = vec3(0.420, 0.355, 0.270);
 const vec3 LM_ASPHALT     = vec3(0.082, 0.080, 0.080);
 const vec3 LM_PAVING      = vec3(0.215, 0.200, 0.180);
 
+${urbanShader(world)}
 struct BlGround { vec3 albedo; float rough; vec3 N; float ao; float sun; vec3 amb; };
 
 BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
@@ -158,19 +161,58 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   float rowShade = vine * (1.0 - row) * smoothstep(0.08, 0.45, across);
   col = mix(col, stone, stoneW);
 
-  // ---- towns: asphalt, paved yards, gravel, the odd lawn (the buildings stand on this) -------------
-  vec3 asphalt = LM_ASPHALT * (0.80 + 0.5 * g2.b) * (0.85 + 0.35 * nClu.g);
-  asphalt = mix(asphalt, asphalt * 1.9, smoothstep(0.62, 0.72, nFin.b) * 0.5);                 // patched, worn lanes
-  vec2 slab = xz / vec2(0.9, 0.6);
-  vec2 slabF = abs(fract(slab) - 0.5);
-  float joint = smoothstep(0.42, 0.48, max(slabF.x, slabF.y)) * (1.0 - smoothstep(0.15, 0.5, fwidth(slab.y)));
-  vec3 paving = LM_PAVING * (0.82 + 0.3 * nFin.a) * (1.0 - 0.35 * joint) * mix(vec3(1.0), vec3(1.08, 0.98, 0.86), nClu.b);
-  float uN = nClu.r * 0.55 + nMid.a * 0.45;
-  vec3 ucol = mix(asphalt, paving, smoothstep(0.52, 0.62, uN) * 0.8);
-  ucol = mix(ucol, BL_GRAVEL * 0.9 * (0.7 + 0.6 * g2.b), smoothstep(0.28, 0.20, uN) * 0.7);
-  float lawn = smoothstep(0.64, 0.70, nClu.b * 0.6 + nMid.r * 0.4) * 0.7 * (1.0 - smoothstep(0.75, 0.95, urban));
-  ucol = mix(ucol, grass, lawn);
-  col = mix(col, ucol, urban * (1.0 - stoneW * 0.7));
+  // ---- towns: a street plan tied to world position (urban.js); the buildings stand on this ----------
+  float fwU = clamp(max(length(dFdx(xz)), length(dFdy(xz))), 0.03, 60.0);
+  float urbanW = smoothstep(0.10, 0.40, urban);
+  float lawn = 0.0;
+  if (urbanW > 0.001) {
+    LmUrban ub = lmUrban(xz, fwU);
+    float fineU = 1.0 - smoothstep(0.10, 0.45, fwU);                                    // close enough to see grain
+    vec3 asphalt = LM_ASPHALT * (0.84 + 0.36 * g2.b) * (0.90 + 0.22 * nClu.g);
+    asphalt = mix(asphalt, asphalt * 1.55, smoothstep(0.60, 0.72, nFin.b) * 0.35);       // patches, worn lanes
+    vec2 slab = xz / vec2(0.9, 0.6);
+    vec2 slabF = abs(fract(slab) - 0.5);
+    float joint = smoothstep(0.42, 0.48, max(slabF.x, slabF.y)) * (1.0 - smoothstep(0.15, 0.5, fwU / 0.6));
+    vec3 paving = LM_PAVING * (0.86 + 0.24 * nFin.a) * (1.0 - 0.35 * joint) * mix(vec3(0.96), vec3(1.06, 0.99, 0.90), nClu.b);
+    vec2 sS = xz / vec2(0.22, 0.14); sS.x += 0.5 * floor(sS.y);
+    vec2 fS = abs(fract(sS) - 0.5);
+    float aaS = 1.0 - smoothstep(0.12, 0.45, fwU / 0.14);
+    vec3 setts = vec3(0.205, 0.180, 0.150) * (0.80 + 0.36 * mix(0.5, blHash12(floor(sS)), aaS)) * (0.90 + 0.2 * nFin.r);
+    setts *= 1.0 - 0.40 * smoothstep(0.36, 0.47, max(fS.x, fS.y)) * aaS;
+    vec3 hoggin = vec3(0.330, 0.285, 0.215) * (0.78 + 0.40 * g2.b) * (0.92 + 0.16 * nFin.g);
+    hoggin = mix(hoggin, vec3(0.42, 0.39, 0.33), g2.a * 0.4 * fineU);
+    vec3 turf = mix(LM_GRASS, LM_GRASS_LIGHT, 0.42 + 0.36 * ub.tone) * vec3(1.0, 1.04, 0.92);
+    turf *= (0.86 + 0.28 * g1.b) * (0.92 + 0.16 * g2.b) * (0.93 + 0.14 * nFin.a);
+    turf *= 1.0 + 0.07 * sin(dot(xz, vec2(5.2, 2.3))) * (1.0 - smoothstep(0.15, 0.6, fwU)); // mowing stripes
+    vec3 bedSoil = vec3(0.105, 0.075, 0.050) * (0.75 + 0.5 * g2.b);
+    vec3 hedgeC = mix(vec3(0.020, 0.052, 0.018), vec3(0.036, 0.078, 0.024), nFin.g) * (0.75 + 0.5 * g2.b);
+    vec3 kerb = vec3(0.330, 0.320, 0.300) * (0.85 + 0.3 * nFin.a);
+    vec3 ucol = asphalt * (1.0 - ub.dark);
+    ucol = mix(ucol, paving, ub.pave);
+    ucol = mix(ucol, setts * (1.0 - ub.dark), ub.setts);
+    ucol = mix(ucol, hoggin, ub.gravel);
+    ucol = mix(ucol, turf, ub.lawn);
+    ucol = mix(ucol, bedSoil, ub.soil);
+    ucol = mix(ucol, hedgeC, ub.hedge);
+    ucol = mix(ucol, kerb, ub.stone);
+    ucol = mix(ucol, vec3(0.46, 0.45, 0.42), ub.paint);
+    lawn = max(ub.lawn * (1.0 - ub.soil), ub.hedge);
+    // railway land: within about 12 m of the line no paving at all, a rough verge and a gravel service path
+    float railD = track + (nFin.r - 0.5) * 1.2;
+    float railW = 1.0 - smoothstep(11.6, 12.6, railD);
+    vec3 roughG = mix(LM_GRASS, LM_GRASS_LIGHT, smoothstep(0.25, 0.75, nMid.r * 0.4 + nClu.g * 0.3 + nFin.a * 0.3)) * vec3(1.06, 1.0, 0.82);
+    roughG *= (0.78 + 0.44 * g1.b) * (0.90 + 0.2 * g2.b);
+    float pathW = smoothstep(9.2, 9.7, railD) * (1.0 - smoothstep(11.3, 11.8, railD));
+    float scuff = smoothstep(0.50, 0.72, nClu.r * 0.55 + nFin.g * 0.45) * 0.55;
+    vec3 vergeU = mix(roughG, hoggin * 0.92, max(pathW * 0.9, scuff * (1.0 - pathW)));
+    ucol = mix(ucol, vergeU, railW);
+    ucol = mix(ucol, kerb * 0.9, smoothstep(11.9, 12.1, railD) * (1.0 - smoothstep(12.25, 12.45, railD)) * (1.0 - smoothstep(0.1, 0.5, fwU)) * 0.8);
+    lawn = mix(lawn, (1.0 - pathW) * (1.0 - scuff), railW);
+    ucol *= 0.93 + 0.14 * nMid.r;
+    col = mix(col, ucol, urbanW * (1.0 - stoneW * 0.7));
+  }
+  lawn *= urbanW;
+  urban = urbanW;
 
   // ---- railway: ballast bed and yards, then grassy shoulders with spilled stone -------------------
   float bed = 1.0 - smoothstep(2.9, 3.9, track + (nFin.a - 0.5) * 0.8);
@@ -234,7 +276,7 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   col *= mix(vec3(1.0), vec3(0.50, 0.48, 0.46), wet);
 
   // ---- roughness ---------------------------------------------------------------------------------
-  float hard = max(max(pad, quayW), urban * 0.8);
+  float hard = max(max(pad, quayW), urban * 0.8 * (1.0 - lawn));
   float rough = mix(0.94, 0.84, hard);
   rough = mix(rough, rk.rough, max(stoneW, wallW));
   rough = mix(rough, 0.42, wet * 0.8);

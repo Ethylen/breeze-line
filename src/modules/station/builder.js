@@ -61,9 +61,20 @@ export class Builder {
   }
 
   bucket(name) {
+    if (this.fine && !this.low && name === 'main') name = 'fine';     // inside noCast() (Léman layouts; the low tier has no shadows)
     let b = this.buckets.get(name);
     if (!b) { b = { pos: [], nrm: [], uv: [], col: [], mat: [], idx: [], n: 0 }; this.buckets.set(name, b); }
     return b;
+  }
+
+  /**
+   * Run fn with everything opaque going to the 'fine' bucket instead of 'main': drawn with the same material, but
+   * the mesh casts no shadow (small or intricate things; their shadows come from stand-in boxes in the 'caster'
+   * bucket, see station/city.js). Only the Léman layouts use it.
+   */
+  noCast(fn) {
+    this.fine = (this.fine || 0) + 1;
+    try { return fn(this); } finally { this.fine--; }
   }
 
   // ---- transform stack ------------------------------------------------------------------------

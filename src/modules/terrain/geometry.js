@@ -54,12 +54,16 @@ const COAST = {
   waterSide: -1,
   trackOffset: null,           // (i, z) => distance used by heights.height to decide on exact earthworks
   masks: null,                 // ({ count, px, py, pz, vi, vk, D }) => { mask: Float32Array(count*4), extra?: {name, array, itemSize, normalized} }
+  levelRadius: null,           // { tier: [radius per level] } replaces LEVEL_RADIUS for the tiers it names
+  wetScale: null,              // { tier: k } tiles lying wholly under `wetDepth` of water count as k times further away
+  wetDepth: -1.5,
 };
 
 export function buildTerrainGeometry({ THREE, world, heights, quality, route = null }) {
   const P = route ? { ...COAST, ...route } : COAST;
   const D = LATTICE;
-  const radius = LEVEL_RADIUS[quality.tier] || LEVEL_RADIUS.high;
+  const radius = (P.levelRadius && P.levelRadius[quality.tier]) || LEVEL_RADIUS[quality.tier] || LEVEL_RADIUS.high;
+  const wetScale = (P.wetScale && P.wetScale[quality.tier]) || 0;
   const minLevel = radius[0] > 0 ? 0 : 1;
 
   // ---- track x per lattice row -------------------------------------------------------------------
@@ -92,12 +96,27 @@ export function buildTerrainGeometry({ THREE, world, heights, quality, route = n
     return true;
   }
 
+  // (route option) a tile whose every lattice point lies under water: the bed needs no detail there
+  function isSubmerged(i0, k0, size) {
+    const st = size / N;
+    for (let b = 0; b <= N; b++) for (let a = 0; a <= N; a++) {
+      if (heights.height(xAt(i0 + a * st, k0 + b * st), (k0 + b * st) * D, 1e9) > P.wetDepth) return false;
+    }
+    return true;
+  }
+  const tileDistance = wetScale
+    ? (L, i0, k0, size) => {
+      const d = corridorDistance(i0 * D, (i0 + size) * D, k0 * D, (k0 + size) * D);
+      return d < radius[L - 1] && L <= 5 && isSubmerged(i0, k0, size) ? d * wetScale : d;
+    }
+    : (L, i0, k0, size) => corridorDistance(i0 * D, (i0 + size) * D, k0 * D, (k0 + size) * D);
+
   const leaves = []; // flat triples: level, i0, k0
   const levelGrid = new Int8Array(GW * GH).fill(-1);
   function visit(L, i0, k0) {
     const size = N << L;
     if (isDeepSea(i0, k0, size)) return;
-    if (L > minLevel && corridorDistance(i0 * D, (i0 + size) * D, k0 * D, (k0 + size) * D) < radius[L - 1]) {
+    if (L > minLevel && tileDistance(L, i0, k0, size) < radius[L - 1]) {
       const h = size >> 1;
       visit(L - 1, i0, k0); visit(L - 1, i0 + h, k0); visit(L - 1, i0, k0 + h); visit(L - 1, i0 + h, k0 + h);
       return;

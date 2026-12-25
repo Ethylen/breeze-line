@@ -43,6 +43,12 @@ function blobs() {
     CONE.computeVertexNormals(); }
 }
 
+/** A cheap shrub / small crown for other files (lineside.js): one lumpy blob, base on the ground at y. */
+export function foliage(b, x, y, z, r, h, yaw, col, fine) {
+  blobs();
+  blob(b, fine ? BLOB1 : BLOB0, x, y + h * 0.45, z, r, h * 0.55, r, yaw, col);
+}
+
 /** A foliage lump written straight into the builder: unit blob scaled (sx, sy, sz), turned by yaw, centred at (x, y, z). */
 function blob(b, geo, x, y, z, sx, sy, sz, yaw, col) {
   const { pos, nor, idx, n } = geo.userData.weld;
@@ -141,6 +147,7 @@ export function buildHillside(L, b, town, tools) {
       const yT = y1 + 0.1, yB = y0 - 0.5;
       const cap = capAt(zc, dm), avail = cap - yT;
 
+      if (L.footprints) L.footprints.push({ x, z: zc, w: wd, d: len, yaw });
       // the terrace: lawn and its retaining walls
       const P = cs.map((q) => [q[0], yT, q[1]]);
       quad(b, P[0], P[3], P[2], P[1], [0, 0], [0, len], [wd, len], [wd, 0], lawnC, lawnFx);
@@ -279,6 +286,7 @@ export function parkBlock(L, b, x, z, w, d, yaw, capY, seed, o = {}) {
   }
   if (y1 - y0 > (o.maxDrop ?? 4.5)) return false;
   const yT = y1 + 0.1, yB = y0 - 0.5;
+  if (L.footprints) L.footprints.push({ x, z, w, d, yaw });
   const lawnC = LAWN[(rng() * LAWN.length) | 0], stoneC = STONE[(rng() * STONE.length) | 0], hedgeC = HEDGE[(rng() * HEDGE.length) | 0];
   const P = cs.map((q) => [q[0], yT, q[1]]);
   quad(b, P[0], P[3], P[2], P[1], [0, 0], [0, d], [w, d], [w, 0], lawnC, [0, 0.95, LS.LAWN, 0]);

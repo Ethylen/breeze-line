@@ -7,7 +7,8 @@
 //
 // Options: [modules] (first bare argument, or --modules a,b; "all" loads everything)  --route coast|leman
 //          --size WxH (default 844x390, a phone held sideways)  --q low|medium|high  --noswitch (skip the reload)
-// Screenshots go to shots/ui/<route>_<step>.png.
+//          --out dir (default shots/ui)
+// Screenshots go to <out>/<route>_<step>.png.
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -32,7 +33,9 @@ const route = ROUTES.includes(args.route) ? args.route : ROUTES.includes(bare[1]
 const other = ROUTES.find((r) => r !== route);
 const mods = args.modules || bare[0] || 'sky,train,audio,director,post,ui';
 const [W, H] = String(args.size || '844x390').split('x').map(Number);
-const dir = path.join(ROOT, 'shots/ui');
+// software WebGL with every module loaded draws a frame every few seconds, and a click waits for frames
+const CLICK_MS = 30000;
+const dir = path.resolve(ROOT, typeof args.out === 'string' ? args.out : 'shots/ui');
 mkdirSync(dir, { recursive: true });
 const shot = (page, step, r = route) => page.screenshot({ path: path.join(dir, `${r}_${step}.png`) });
 
@@ -88,21 +91,37 @@ const title = await page.evaluate(() => {
     kicker: t.querySelector('.bl-kicker').textContent.replace(/\s+/g, ' ').trim(), sub: t.querySelector('.bl-sub').textContent,
     dests: [...t.querySelectorAll('[data-dest]')].map((b) => ({ id: b.dataset.dest, current: b.getAttribute('aria-pressed') === 'true', inView: inView(b), text: b.querySelector('.bl-dest-line').textContent.replace(/\s+/g, ' ') })),
     ctaInView: inView(t.querySelector('[data-act="begin"]')), docTitle: document.title,
+    overlap: (() => { const a = t.querySelector('.bl-dest').getBoundingClientRect(), b = t.querySelector('[data-act="begin"]').getBoundingClientRect(); return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; })(),
   };
 });
 console.log('title', JSON.stringify(title));
 check(title.dests.length === 2 && title.dests.every((d) => d.inView) && title.ctaInView, 'destination picker and Begin are on screen');
 check(title.dests.filter((d) => d.current).map((d) => d.id).join() === route, `the loaded ride (${route}) is the marked destination`);
+check(!title.overlap, 'the picker and Begin do not overlap');
 await shot(page, 'title');
 
 // ---- the ride
+const tBegin = Date.now();
 await page.click('[data-act="begin"]');
+console.log(`Begin click took ${Date.now() - tBegin} ms`);
 await page.waitForTimeout(1500);
 console.log('after begin', await st());
 await shot(page, 'riding');
 const cams = await page.$$eval('.bl-hud [data-cam]', (els) => els.map((e) => e.dataset.cam + '=' + e.textContent.replace(/^\d/, '').trim()));
 console.log('cams', cams.join(' | '));
-await page.click('.bl-hud [data-cam="seat"]', { timeout: 5000 }).catch((e) => console.log('seat click failed', e.message.slice(0, 200)));
+const hudState = () => page.evaluate(() => {
+  const ui = document.getElementById('ui'), hud = document.querySelector('.bl-hud'), b = document.querySelector('.bl-hud [data-cam="seat"]');
+  const r = b.getBoundingClientRect(), cs = getComputedStyle(hud), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return { idle: ui.classList.contains('is-idle'), visibility: cs.visibility, opacity: +(+cs.opacity).toFixed(2), hit: hit ? hit.tagName + '.' + hit.className : null, time: +(__bl.info?.().time ?? NaN).toFixed?.(2) };
+});
+const tClick = Date.now();
+const hud0 = await hudState();
+console.log('hud before the click', JSON.stringify(hud0), `${Date.now() - tBegin} ms after Begin`);
+// (the HUD hides by itself after a few seconds, but not before it has been on screen for a number of frames)
+check(!hud0.idle && hud0.visibility === 'visible', 'the ride HUD is still on screen when the first frames are slow');
+const row = await page.evaluate(() => { const n = document.querySelector('.bl-hud .bl-cams'), w = n.parentNode; return { cut: n.lastElementChild.getBoundingClientRect().right - 12 > innerWidth, left: w.classList.contains('can-left'), right: w.classList.contains('can-right') }; });
+check(row.cut ? row.right && !row.left : !row.right && !row.left, `camera row: ${row.cut ? 'wider than the screen, the hint shows on the right' : 'fits, no scroll hint'}`);
+await page.click('.bl-hud [data-cam="seat"]', { timeout: CLICK_MS }).catch(async (e) => console.log('seat click failed', e.message.slice(0, 200), JSON.stringify(await hudState()), `${Date.now() - tClick} ms`));
 await page.waitForFunction(() => __bl.ctx.shared.director?.mode === 'seat', null, { timeout: 10000 }).catch(() => {});
 await page.waitForTimeout(500);
 const s1 = await st();
@@ -131,12 +150,15 @@ await page.waitForTimeout(2200);
 const end = await page.evaluate(() => {
   const e = document.querySelector('.bl-end');
   const inView = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= -1 && r.bottom <= innerHeight + 1; };
-  return { name: e.querySelector('.bl-end-name').textContent, sub: e.querySelector('.bl-sub').textContent, dests: [...e.querySelectorAll('[data-dest]')].map((b) => inView(b)), replay: inView(e.querySelector('[data-act="replay"]')) };
+  const sub = e.querySelector('.bl-sub');
+  return { subShown: getComputedStyle(sub).display !== 'none' && inView(sub) && sub.getBoundingClientRect().bottom <= e.querySelector('[data-act="replay"]').getBoundingClientRect().top + 1,
+    name: e.querySelector('.bl-end-name').textContent, sub: sub.textContent, dests: [...e.querySelectorAll('[data-dest]')].map((b) => inView(b)), replay: inView(e.querySelector('[data-act="replay"]')) };
 });
 console.log('end', await st(), JSON.stringify(end));
 check(end.replay && end.dests.length === 2 && end.dests.every(Boolean), 'end card: Ride again and both destinations are on screen');
+check(end.subShown, `end card shows its closing line: ${end.sub}`);
 await shot(page, 'end');
-await page.click('[data-act="replay"]', { timeout: 5000 }).catch((e) => console.log('replay click failed', e.message.slice(0, 200)));
+await page.click('[data-act="replay"]', { timeout: CLICK_MS }).catch((e) => console.log('replay click failed', e.message.slice(0, 200)));
 await page.waitForTimeout(800);
 const s2 = await st();
 check(s2.state === 'riding', 'ride again');
@@ -150,7 +172,7 @@ if (!args.noswitch) {
   // slow every script of the next page down a little so that its loading screen can be looked at
   await Promise.all([
     page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch((e) => console.log('no navigation', e.message.slice(0, 120))),
-    page.click(`.bl-end [data-dest="${other}"]`, { timeout: 5000 }).catch((e) => console.log('destination click failed', e.message.slice(0, 200))),
+    page.click(`.bl-end [data-dest="${other}"]`, { timeout: CLICK_MS }).catch((e) => console.log('destination click failed', e.message.slice(0, 200))),
   ]);
   const lo = await loaderText();
   console.log('after choosing', other, JSON.stringify(lo), page.url().replace(/^https?:\/\/[^/]+/, ''));

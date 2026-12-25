@@ -133,9 +133,18 @@ export function buildJet(L) {
         vec3 sun = BL_SUN_COLOR * BL_SUN_INTENSITY * 0.30 * direct;
         vec3 amb = (blSkyColor(vec3(0.0, 1.0, 0.0)) * 0.6 + blSkyColor(normalize(vec3(-V.x, 0.25, -V.z))) * 0.4) * 0.75;
         vec3 col = vec3(0.93, 0.95, 0.97) * (sun + amb);
+        // --- aerial perspective: the scene fog, then the terrain's haze term (start 1400 m, k 7e-5, see
+        //     terrain/leman/material.js AIR_HAZE), both towards the fog colour of this view direction. Seen through a
+        //     kilometre of evening air the plume is also thinner: fine spray scatters little light towards a far viewer,
+        //     so from Morges and Nyon it is a faint pale stroke, and it only becomes a white column on the Rade.
+        float dCam = distance(cameraPosition, vWorldPos), dXZ = distance(cameraPosition.xz, vWorldPos.xz);
+        vec3 hazeCol = blFogColor(vWorldPos - cameraPosition);
         col = blApplyFog(col, cameraPosition, vWorldPos);
-        float farFade = 1.0 - smoothstep(1000.0, 1500.0, distance(cameraPosition.xz, vWorldPos.xz));     // Geneva is far from Lausanne
-        gl_FragColor = vec4(col, a * 0.97 * farFade);
+        col = mix(col, hazeCol, 1.0 - exp(-max(dCam - 1400.0, 0.0) * 0.00007));
+        float nearK = 1.0 - smoothstep(520.0, 1250.0, dXZ);
+        col = mix(col, hazeCol, 0.5 * (1.0 - nearK));
+        float farFade = 1.0 - smoothstep(1000.0, 1500.0, dXZ);     // Geneva is far from Lausanne
+        gl_FragColor = vec4(col, a * 0.97 * farFade * mix(0.28, 1.0, nearK));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

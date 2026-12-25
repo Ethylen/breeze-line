@@ -73,6 +73,9 @@ function stationList(track, tol, minStep, maxStep, breaks) {
  * route (optional, see routes.js): per-route parameters. Without it the builder does exactly what the coast needs.
  *   sand: false          no wind-blown beach sand on the bed
  *   lowTrim: [a, b]      low tier: sleepers only between s = a and s = length - b
+ *   lowLean: true        low tier: the cheap sleeper block is just its top (it stands 3 cm proud of the ballast and
+ *                        the detailed pool covers the ones near the camera), the detailed sleeper has no chamfers
+ *   lowTol: metres       low tier: chord tolerance of the cross-sections along the line (default 0.005)
  *   sleeperRange: [a, b] other tiers: sleepers only between s = a and s = b (default: the whole line)
  *   breaks: [s, ...]     extra forced cross-sections
  *   leftOpen, leftDeck   ballast half profiles for the -l side (a second track there shares the six-foot)
@@ -98,7 +101,8 @@ export function buildPermanentWay(ctx, tex, zones, route = null) {
   const breaks = [zones.bridge.a - 1.2, zones.bridge.a, zones.bridge.b, zones.bridge.b + 1.2];
   for (const p of zones.platforms) breaks.push(p.s0 - 1.5, p.s0, p.s1, p.s1 + 1.5);
   if (route && route.breaks) breaks.push(...route.breaks);
-  const stations = stationList(track, level === 0 ? 0.005 : 0.002, level === 0 ? 2.4 : 1.2, 9.6, breaks);
+  const lean = level === 0 && !!(route && route.lowLean);
+  const stations = stationList(track, level === 0 ? ((route && route.lowTol) || 0.005) : 0.002, level === 0 ? 2.4 : 1.2, 9.6, breaks);
 
   // =============================================================================================
   // Ballast bed + formation
@@ -333,6 +337,7 @@ export function buildPermanentWay(ctx, tex, zones, route = null) {
     const e = { color: [1, 1, 1], aMat: -1 };
     const X = 1.3, yt = -0.188, yb = -0.31, wt = 0.11, wb = 0.145;
     quadUV(mb, [-X, yt, wt], [X, yt, wt], [X, yt, -wt], [-X, yt, -wt], e, uvTop);
+    if (lean) return mb.build();
     quadUV(mb, [-X, yb, wb], [X, yb, wb], [X, yt, wt], [-X, yt, wt], e, uvSide);
     quadUV(mb, [X, yb, -wb], [-X, yb, -wb], [-X, yt, -wt], [X, yt, -wt], e, uvSide);
     quadUV(mb, [-X, yb, -wb], [-X, yb, wb], [-X, yt, wt], [-X, yt, -wt], e, uvSide);
@@ -353,6 +358,12 @@ export function buildPermanentWay(ctx, tex, zones, route = null) {
     const section = ([x, y, w]) => [[x, YB, -(w + SL)], [x, y - CH, -w], [x, y, -(w - CH)], [x, y, w - CH], [x, y - CH, w], [x, YB, w + SL]];
     for (let i = 0; i < full.length - 1; i++) {
       const A = section(full[i]), B = section(full[i + 1]);
+      if (lean) {                                              // no 12 mm chamfers: sides and top meet in an edge
+        quadUV(mb, A[0], [A[1][0], A[2][1], A[1][2]], [B[1][0], B[2][1], B[1][2]], B[0], conc, uvSide);
+        quadUV(mb, [A[1][0], A[2][1], A[1][2]], [A[4][0], A[3][1], A[4][2]], [B[4][0], B[3][1], B[4][2]], [B[1][0], B[2][1], B[1][2]], conc, uvTop);
+        quadUV(mb, [A[4][0], A[3][1], A[4][2]], A[5], B[5], [B[4][0], B[3][1], B[4][2]], conc, uvSide);
+        continue;
+      }
       for (let j = 0; j < 5; j++) quadUV(mb, A[j], A[j + 1], B[j + 1], B[j], conc, j === 2 ? uvTop : uvSide);
     }
     for (const [st, sign] of [[full[0], -1], [full[full.length - 1], 1]]) {

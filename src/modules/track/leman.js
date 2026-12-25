@@ -89,6 +89,7 @@ export async function createLeman(ctx) {
     id: 'leman',
     sand: false,                                              // a lake shore: no wind-blown beach sand on the bed
     lowTrim: [Math.max(0, rideS0 - 110), Math.max(0, L - rideS1 - 110)],
+    lowLean: true, lowTol: 0.008,                             // phones: see permanentway.js
     sleeperRange: [Math.max(0, rideS0 - 300), Math.min(L, rideS1 + 250)],
     breaks,
     leftOpen: SIX, leftDeck: SIX,                             // the six-foot towards the second main track

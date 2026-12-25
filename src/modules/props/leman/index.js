@@ -28,6 +28,7 @@ export async function createLeman(ctx) {
 
   if (want('landmarks')) await part('landmarks', async () => { const m = await import('./landmarks.js'); shared.landmarks = m.buildLandmarks(L); });
   if (want('towns')) await part('towns', () => { shared.buildings = buildTowns(L, (id) => L.solid('town-' + id)); });
+  if (want('lineside')) await part('lineside', async () => { const m = await import('./lineside.js'); m.buildLineside(L); });
   if (want('lake')) await part('lake', async () => { const m = await import('./lake.js'); Object.assign(shared, m.buildLake(L)); });
   if (want('jet')) await part('jet', async () => { const m = await import('./jet.js'); shared.jet = m.buildJet(L); });
 

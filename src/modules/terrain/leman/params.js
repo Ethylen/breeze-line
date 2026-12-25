@@ -44,6 +44,9 @@ export function lemanRoute({ world, heights, parcels }) {
     slabs: [ride.z0 + span * 0.27, ride.z0 + span * 0.52, ride.z0 + span * 0.77],
     names: ['near-lausanne', 'near-morges', 'near-lacote', 'near-geneve', 'middle', 'far'],
     waterSide: 1,
+    // low tier: a tighter fine strip along the line, and the lake bed (seen only through the water) far coarser
+    levelRadius: { low: [0, 36, 100, 300, 720, 1700, 1e9] },
+    wetScale: { low: 2.6 },
     // the far shoulder of the second main track (-4.3 - 3.4 m) gets a lattice column of its own
     latShift: (i) => (i === -5 ? 0.8 : i === -6 ? 0.4 : 0),
     trackOffset: (i, z) => { if (z <= Z0 - 15 || z >= Z1 + 15) return 1e9; const p = i * 1.7; return Math.max(p, off2 - p, 0); },

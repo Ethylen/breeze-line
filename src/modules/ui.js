@@ -9,6 +9,7 @@ import { routeText, kmLabel } from '../ui/texts.js';
 
 const HIDE_AFTER = 3600;        // ms without interaction before the ride HUD fades out
 const FIRST_HIDE_AFTER = 7500;  // the first reveal lasts longer so the controls can be discovered
+const MIN_FRAMES = 30;          // ...and never fewer rendered frames than this (slow devices, stalls)
 const TIERS = ['auto', 'low', 'medium', 'high', 'ultra'];
 
 // ---- icons (24 x 24, stroked with currentColor) ----------------------------------------------
@@ -109,8 +110,9 @@ export async function create(ctx) {
   top.append(el('div.bl-mark', { 'aria-hidden': 'true' }, 'Breeze Line'), tools);
 
   // ---- ride HUD ------------------------------------------------------------------------------
-  const camsHtml = (label) => `<nav class="bl-cams" aria-label="${label}">${modes.map((m, i) =>
-    `<button type="button" class="bl-cam" data-cam="${esc(m.id)}" aria-pressed="false"><span class="bl-cam-key" aria-hidden="true">${i + 1}</span>${esc(m.label || m.id)}</button>`).join('')}</nav>`;
+  // (the row scrolls sideways on narrow screens: the wrapper carries a small chevron at each edge that has more)
+  const camsHtml = (label) => `<div class="bl-cams-wrap"><nav class="bl-cams" aria-label="${label}">${modes.map((m, i) =>
+    `<button type="button" class="bl-cam" data-cam="${esc(m.id)}" aria-pressed="false"><span class="bl-cam-key" aria-hidden="true">${i + 1}</span>${esc(m.label || m.id)}</button>`).join('')}</nav><i class="bl-cams-more bl-cams-more--l" aria-hidden="true"></i><i class="bl-cams-more bl-cams-more--r" aria-hidden="true"></i></div>`;
   const hud = el('footer.bl-hud', null, `
     ${modes.length ? camsHtml('Camera') : ''}
     <div class="bl-route" role="group" aria-label="Journey">
@@ -168,6 +170,7 @@ export async function create(ctx) {
   const q = (sel, scope = root) => scope.querySelector(sel);
   const speedEl = q('[data-speed]'), timeEl = q('[data-time]'), fillEl = q('[data-fill]'), runnerEl = q('[data-runner]'), lineEl = q('[data-line]');
   const camButtons = [...root.querySelectorAll('[data-cam]')];
+  const camRows = [...root.querySelectorAll('.bl-cams')];
   const qButtons = [...root.querySelectorAll('[data-q]')];
   const qNote = q('[data-qnote]'), reloadBtn = q('[data-act="reload"]');
   const barsRow = q('[data-act="bars"]'), musicRow = q('.bl-row[data-act="music"]'), radioRow = q('[data-act="radio"]'), mixRows = [...root.querySelectorAll('[data-mix]')];
@@ -214,6 +217,18 @@ export async function create(ctx) {
     }
   }
   function setCamera(id) { app.setCamera(id); syncCamera(director()?.mode ?? id); }
+  // which edges of a camera row hide more views (the row scrolls on portrait phones)
+  function syncCamRow(row) {
+    // (a label is cut or out of sight on that side; the row's own side padding does not count)
+    const wrap = row.parentNode, r = row.getBoundingClientRect(), a = row.firstElementChild, b = row.lastElementChild;
+    const PAD = 12, cut = !!a && r.width > 0;
+    on(wrap, 'can-left', cut && a.getBoundingClientRect().left + PAD < r.left + 4);
+    on(wrap, 'can-right', cut && b.getBoundingClientRect().right - PAD > r.right - 4);
+  }
+  const syncCamRows = () => { for (const row of camRows) syncCamRow(row); };
+  for (const row of camRows) row.addEventListener('scroll', () => syncCamRow(row), { passive: true });
+  window.addEventListener('resize', syncCamRows, { passive: true });
+  try { const ro = new ResizeObserver(syncCamRows); for (const row of camRows) ro.observe(row); } catch { /* older browsers: resize only */ }
   const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   // ---- sound / music ---------------------------------------------------------------------------
@@ -362,12 +377,17 @@ export async function create(ctx) {
     } catch { /* selector not supported: ignore */ }
     return false;
   }
+  // The delay is wall time, but the controls must also have been ON SCREEN: when the picture stalls or runs at a
+  // few frames a second, the HUD stays until MIN_FRAMES frames have been drawn since it was revealed.
+  let frames = 0, framesAtWake = 0;
   function wake(ms = HIDE_AFTER) {
     setIdle(false);
+    framesAtWake = frames;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(function tick() {
       if (app.state !== 'riding') return;
       if (busy()) { idleTimer = setTimeout(tick, 1200); return; }
+      if (frames - framesAtWake < MIN_FRAMES) { idleTimer = setTimeout(tick, 400); return; }
       setIdle(true);
     }, ms);
   }
@@ -390,6 +410,7 @@ export async function create(ctx) {
     if (s === 'riding') { lastSpeed = lastSecs = lastP = -1; wake(FIRST_HIDE_AFTER); setTimeout(maybeRotateHint, 6500); }
     if (s === 'ended' && app.paused) app.setPaused(false);
     if (s !== 'riding' && s !== 'title') setPanel(false);
+    syncCamRows();
   }
 
   // ============================================================================================
@@ -530,6 +551,7 @@ export async function create(ctx) {
   return {
     update(frame) {
       if (frame.state !== 'riding') return;
+      frames++;
       const r = frame.ride;
       const t = frame.time;
 

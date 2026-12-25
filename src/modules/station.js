@@ -11,6 +11,8 @@
 // wind-animated cards: flowers, flags, bunting), glass and glow (lamp halos). Surfaces come from one
 // texture array + one sign atlas shared by both stations. Lamps are fake: emissive bulbs, additive
 // halos and a per-vertex light bake (no real lights).
+// Léman adds two buckets on the shadowed tiers: 'fine' (opaque detail that casts no shadow) and 'caster' (invisible
+// plain stand-ins that cast for it), so that the shadow pass does not draw the whole station a second time.
 import * as THREE from 'three';
 import { makeRng } from '../core/noise.js';
 import { makeSurfaceArrays } from './station/textures.js';
@@ -37,6 +39,7 @@ export async function create(ctx) {
   const wind = [CONFIG.wind.dir.x, CONFIG.wind.dir.y];
   const themes = (leman && ctx.route && ctx.route.theme && ctx.route.theme.stations) || {};
 
+  const casterMat = leman ? new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }) : null;   // shadow pass only
   const groups = [];
   const cameras = [];                                    // Léman: one establishing viewpoint per station
   const profile = [];                                    // Léman: triangles per part of each station (tuning aid)
@@ -65,6 +68,12 @@ export async function create(ctx) {
     add('ground', mats.surface, { receive: true });
     add('main', mats.surface, { cast: true, receive: true });
     add('soft', mats.soft, { cast: true });
+    if (leman) {
+      // Léman: fine detail that casts no shadow of its own, and the invisible stand-ins that cast for it (so the
+      // shadow pass draws a few hundred triangles instead of every glazing bar and roof tile a second time)
+      add('fine', mats.surface, { receive: true });
+      if (quality.shadows) add('caster', casterMat, { cast: true, light: false });
+    }
     add('glass', mats.glass, { light: false, order: 3 });
     add('glow', mats.glow, { light: false, order: 4 });
     scene.add(group);

@@ -101,8 +101,9 @@ export function addBuilding(b, o) {
     const e = [F(-w / 2 - ov, -d / 2 - ov), F(w / 2 + ov, -d / 2 - ov), F(w / 2 + ov, d / 2 + ov), F(-w / 2 - ov, d / 2 + ov)];
     const t = [F(-w / 2 + inset, -d / 2 + inset), F(w / 2 - inset, -d / 2 + inset), F(w / 2 - inset, d / 2 - inset), F(-w / 2 + inset, d / 2 - inset)];
     const nb = [nbw, nbd, nbw, nbd];
+    const skipR = o.skipRoof ?? skip;                // mansard slopes hidden by a (taller) neighbour
     for (let i = 0; i < 4; i++) {
-      if (skip & (1 << i)) continue;
+      if (skipR & (1 << i)) continue;
       let A = e[i], B = e[(i + 1) % 4], At = t[i], Bt = t[(i + 1) % 4];
       const dx = B[0] - A[0], dz = B[1] - A[1];
       if (-dz * ((A[0] + B[0]) / 2 - x) + dx * ((A[1] + B[1]) / 2 - z) < 0) { let q = A; A = B; B = q; q = At; At = Bt; Bt = q; }

@@ -29,14 +29,16 @@ export function buildLeman(h) {
   // What a camera must stay out of: tree crowns, landmarks, houses, station structures, catenary.
   // tops = absolute height of the tallest known thing per 6 m cell.
   // ---------------------------------------------------------------------------------------------------------
-  const CELL = 6, tops = new Map();
+  // solid = the same without the thin things (masts, shrubs): what actually hides the train from a high camera.
+  const CELL = 6, tops = new Map(), solid = new Map();
   const key = (cx, cz) => cx * 4099 + cz;
-  function stamp(x, z, r, top) {
+  function stamp(x, z, r, top, thin = false) {
     if (!(top > -1e6) || !(r >= 0)) return;
     for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
       for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) {
         const k = key(cx, cz);
         if (!(tops.get(k) > top)) tops.set(k, top);
+        if (!thin && !(solid.get(k) > top)) solid.set(k, top);
       }
     }
   }
@@ -44,7 +46,7 @@ export function buildLeman(h) {
   if (veg) {
     for (const p of veg.trees || []) stamp(p.x, p.z, (p.r ?? p.R ?? 4) + 1, p.topY ?? (p.y + (p.top ?? p.H ?? 14)));
     for (const p of veg.pines || []) stamp(p.x, p.z, 9 * (p.scale || 1), p.y + 15 * (p.scale || 1));
-    for (const p of veg.shrubs || []) stamp(p.x, p.z, 2, p.y + (p.h || 2.5));
+    for (const p of veg.shrubs || []) stamp(p.x, p.z, 2, p.y + (p.h || 2.5), true);
     for (const p of veg.farTrees || []) { if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) stamp(p.x, p.z, 2 + (p.size || 4) * 0.5, p.y + (p.size || 4) * 3.2); }
   }
   // props publishes buildings as { x, z, r, top } with top = absolute height of the roof; tolerate a relative one
@@ -58,7 +60,7 @@ export function buildLeman(h) {
   { const pl = ctx.shared.props?.landmarks; if (Array.isArray(pl)) for (const m of pl) stampLandmark(m); }
   const haveBuildings = (ctx.shared.props?.buildings || []).length > 0;
   for (const b of ctx.shared.props?.buildings || []) { if (b && Number.isFinite(b.x) && Number.isFinite(b.z)) stamp(b.x, b.z, (b.r || 8) + 2, buildingTop(b)); }
-  for (const m of ctx.shared.track?.masts || []) { if (m && Number.isFinite(m.x)) stamp(m.x, m.z, 1.5, m.y + 9.5); }
+  for (const m of ctx.shared.track?.masts || []) { if (m && Number.isFinite(m.x)) stamp(m.x, m.z, 1.5, m.y + 9.5, true); }
 
   // Houses are not published one by one: inside a built-up area assume roofs at this height above the ground.
   const ROOF = { city: 24, town: 17, village: 14, hamlet: 12 };
@@ -105,7 +107,7 @@ export function buildLeman(h) {
   // smoothed, so the camera rises and sinks gently instead of jumping whenever it crosses a tree or a roof.
   const STEP = 6, N = Math.ceil(track.length / STEP) + 1;
   function floorProfile(off, halfWidth, margin, dilate = 7) {
-    const raw = new Float32Array(N), a = new Float32Array(N), b = new Float32Array(N);
+    const raw = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       track.frameAt(Math.min(i * STEP, track.length), f);
       let m = -Infinity;
@@ -114,6 +116,10 @@ export function buildLeman(h) {
       }
       raw[i] = m - f.pos.y;                             // stored relative to the rail so that gradients cancel
     }
+    return smoothProfile(raw, dilate);
+  }
+  function smoothProfile(raw, dilate) {
+    const a = new Float32Array(N), b = new Float32Array(N);
     const W = dilate;                                   // the camera is already up before it gets there
     for (let i = 0; i < N; i++) { let m = -Infinity; for (let j = Math.max(0, i - W); j <= Math.min(N - 1, i + W); j++) m = Math.max(m, raw[j]); a[i] = m; }
     for (let pass = 0; pass < 2; pass++) {
@@ -136,12 +142,63 @@ export function buildLeman(h) {
     if (out.y < fl) out.y = fl;
     return out;
   }
+  /** Top of whatever stands at (x, z) as far as a sight line is concerned (roofs, crowns, woods, the ground). */
+  function obstacleTop(x, z) {
+    const g = Math.max(world.height(x, z), 0);
+    let top = g;
+    const t = solid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (t !== undefined && t > top) top = t;
+    const bt = builtTop(x, z);
+    if (bt > 0 && (!world.shoreDist || world.shoreDist(x, z) > 0)) top = Math.max(top, g + bt);
+    if (world.cover && g > 0.2) { world.cover(x, z, cov); if (cov.forest > 0.4) top = Math.max(top, g + 20); }
+    return top;
+  }
+  // A high camera that follows the train from a lateral lane must also SEE it: in the towns the blocks between the
+  // lane and the line are taller than the lane's own floor asks for. Height above the rail (indexed by the track
+  // distance of the middle car): the lowest of a few heights from which at most `allow` of 7 points along the train
+  // are hidden (a lone tree may cover a door, a row of houses may not cover the train); dilated and smoothed like
+  // the floors.
+  function sightProfile(lane, zOff, base, cap, allow = 2) {
+    const raw = new Float32Array(N), half = TRAIN.length / 2 - 3;
+    const c = new THREE.Vector3(), q = new THREE.Vector3();
+    const PTS = 7, HS = 6, need = new Float32Array(PTS);
+    for (let i = 0; i < N; i++) {
+      const s = Math.min(i * STEP, track.length);
+      track.frameAt(clamp(s + zOff, 0, track.length), f);
+      c.copy(f.pos).addScaledVector(f.left, lane);
+      const rail = f.pos.y;
+      // per train point: the height (above the rail at the camera) its sight line needs to clear everything
+      for (let d = 0; d < PTS; d++) {
+        track.pointAt(clamp(s + (d / (PTS - 1) * 2 - 1) * half, 0, track.length), q);
+        const qy = q.y + 2.2, dist = Math.hypot(c.x - q.x, c.z - q.z), n = Math.max(4, Math.ceil(dist / 3));
+        let m = 0;
+        for (let j = 2; j <= n; j++) {
+          const u = j / n, top = obstacleTop(q.x + (c.x - q.x) * u, q.z + (c.z - q.z) * u) + 0.5;
+          if (top > qy) m = Math.max(m, qy + (top - qy) / u - rail);
+        }
+        need[d] = m;
+      }
+      let h = cap;
+      for (let k = 0; k < HS; k++) {
+        const hk = base + (cap - base) * k / (HS - 1);
+        let hidden = 0;
+        for (let d = 0; d < PTS; d++) if (need[d] > hk) hidden++;
+        if (hidden <= allow) { h = hk; break; }
+      }
+      raw[i] = h;
+    }
+    return smoothProfile(raw, 8);
+  }
   const LANE_SIDE = -23, LANE_DRONE = -17, LANE_AERIAL = -74, LANE_JET = -50, LANE_NYON = -22;
   const sideFloor = floorProfile(LANE_SIDE, 4, 2.2, 3);
   const droneFloor = floorProfile(LANE_DRONE, 6, 9);
   const aerialFloor = floorProfile(LANE_AERIAL, 12, 10);
   const jetFloor = floorProfile(LANE_JET, 8, 8, 4);
   const nyonFloor = floorProfile(LANE_NYON, 3, 3, 2);
+  const AERIAL_BACK = -54;
+  const JET_BACK = -68;
+  const jetSight = sightProfile(LANE_JET + 6, JET_BACK, 33, 54);
+  const aerialSight = sightProfile(LANE_AERIAL + 3, AERIAL_BACK, 29, 58);
 
   // Portrait screens keep only part of the designed horizontal field: 0 in landscape, 1 on an upright phone.
   // Station shots pan towards the nose of the train and open up by this much.
@@ -349,18 +406,32 @@ export function buildLeman(h) {
     aerial(st, t) {
       const k = smoothstep(T.aerial, T.viaduct, t);
       trackingPoint(st, 1, LANE_AERIAL + 6 * k, 33 - 4 * k, -58 + 8 * k, aerialFloor, P);
+      // ...and high enough to look over the blocks and the woods that stand between this lane and the train
+      track.frameAt(clamp(st.cars[1].sCenter + AERIAL_BACK, 0, track.length), f);
+      P.y = Math.max(P.y, f.pos.y + sample(aerialSight, st.cars[1].sCenter));
       carPt(st, 1, 0, 0, 0, tmp);
       track.frameAt(clamp(st.cars[1].sCenter + 60, 0, track.length), f);
       L.copy(f.pos).addScaledVector(f.left, 30); L.y = tmp.y + 7;
-      setFov(40);
+      // Where the camera had to climb, keep the far shore and the Alps in frame: never tilt down further than
+      // the horizon allows, and open the lens just enough to hold the nearest car at the bottom.
+      carPt(st, 2, 0, 2, 0, tmpL);
+      const dep = Math.atan2(P.y - tmpL.y, Math.hypot(tmpL.x - P.x, tmpL.z - P.z)) * 57.2958;
+      const fovA = clamp(dep + 11, 40, 50);
+      L.y = Math.max(L.y, P.y - Math.tan((fovA / 2 - 4.5) / 57.2958) * Math.hypot(L.x - P.x, L.z - P.z));
+      setFov(fovA);
       // Manual mode at Genève: this lane ends up behind the station roofs, so ease into the high view over
       // the tracks towards the Rade and the Jet d'Eau (the cinematic edit never uses this shot there).
       const g = smoothstep(sB.stopS - 330, sB.stopS - 150, st.s);
       if (g > 0) {
         tmpP.copy(P); tmpL.copy(L);
         shots.jet(st, T.geneva);
+        // (manual mode only: over the roofs and the trees of the approach, and the train held well inside the frame)
+        track.frameAt(clamp(st.cars[1].sCenter + JET_BACK, 0, track.length), f);
+        P.y = Math.max(P.y, f.pos.y + sample(jetSight, st.cars[1].sCenter));
+        carPt(st, 1, 0, 2, 0, tmp);
+        L.set(jet.x, 30, jet.z).lerp(tmp, 0.8);
         P.lerpVectors(tmpP, P, g); L.lerpVectors(tmpL, L, g);
-        setFov(40 + 5 * g);
+        setFov(fovA + (48 - fovA) * g);
       }
     },
     // Nyon: drifting south beside the line, ahead of the train. It comes round the curve below the town and the

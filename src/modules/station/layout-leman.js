@@ -20,8 +20,9 @@ import {
 import {
   EDGE, RAIL_Y, G, mul, hue, slab, stairWell, bayFloor, checkerFloor, plainTrack, bufferStop, yardFence,
   postSign, hangingSign, crossPanel, sheetStand, smokingZone, roofColumns, islandRoof, glassHall, lampion, twinGlobes, mastLight,
-  benchC, facadeLite, marquiseLite, bollardLight,
+  benchC, facadeLite, marquiseLite, bollardLight, casterBox, casterQuad, casterTri,
 } from './city.js';
+import { TRAIN } from '../../core/trainspec.js';
 
 const YARD_Y = RAIL_Y - 0.75;
 
@@ -37,6 +38,62 @@ function flagPole(b, atlas, x, z, H, metal, wind, o = {}) {
   b.lathe(x, z, [[0.09, 0], [0.09, 0.3], [0.055, 0.34], [0.03, H]], 8, { ...metal, bot: 0.7 });
   b.lathe(x, z, [[0.03, H], [0.055, H + 0.04], [0.001, H + 0.1]], 6, S(L.METAL, [0.8, 0.62, 0.25], { metal: 1, rough: 0.4 }));
   flag(b, atlas, x + wind[0] * 0.04, H - 0.06, z + wind[1] * 0.04, o.w ?? 1.5, o.h ?? 0.95, wind, o);
+}
+
+// ---- things whose shadow comes from a plain stand-in (see Builder.noCast and the casters in city.js) -------------
+/** Flower trough: furniture.planterBox drawn without a shadow of its own, its hull casts. */
+function trough(b, atlas, len, st, o = {}) {
+  b.noCast(() => planterBox(b, atlas, len, st, o));
+  const w = o.w ?? 0.55, h = o.h ?? 0.5;
+  casterBox(b, -w / 2 - 0.03, 0, -len / 2 - 0.03, w / 2 + 0.03, h + 0.05, len / 2 + 0.03);
+}
+/** A post-like thing at the origin of the current frame (lamp post, mast, flag pole): a slim box of height h casts. */
+function slim(b, h, fn, r = 0.045) {
+  b.noCast(fn);
+  casterBox(b, -r, 0, -r, r, h, r, 'xXzZ');
+}
+/** city.postSign with the board and its two posts as casters. */
+function sign(b, atlas, name, w, h, yc, post, o) {
+  b.noCast(() => postSign(b, atlas, name, w, h, yc, post, o));
+  casterBox(b, 0, yc - h / 2, -w / 2, 0.084, yc + h / 2, w / 2);
+  for (const z of [-w / 2 + 0.08, w / 2 - 0.08]) casterBox(b, 0.012, 0, z - 0.03, 0.072, yc - h / 2, z + 0.03, 'xXzZ');
+}
+/** The hull of a gabled house over r (ridge along z, as buildings.gableRoof): walls, soffits of both slopes, gables. */
+function houseCaster(b, r, eaveY, slope, o = {}) {
+  const oe = o.oe ?? 0.42, og0 = o.og0 ?? 0.28, og1 = o.og1 ?? 0.28;
+  const half = (r.x1 - r.x0) / 2, xc = (r.x0 + r.x1) / 2, yE = eaveY - oe * slope - 0.03, yR = eaveY + half * slope - 0.03;
+  const za = r.z0 - og0, zb = r.z1 + og1;
+  casterBox(b, r.x0, -0.2, r.z0, r.x1, eaveY, r.z1, 'xXzZ');
+  casterQuad(b, [r.x0 - oe, yE, zb], [r.x0 - oe, yE, za], [xc, yR, za], [xc, yR, zb]);
+  casterQuad(b, [r.x1 + oe, yE, za], [r.x1 + oe, yE, zb], [xc, yR, zb], [xc, yR, za]);
+  casterTri(b, [r.x1, eaveY, r.z0], [r.x0, eaveY, r.z0], [xc, yR, r.z0]);
+  casterTri(b, [r.x0, eaveY, r.z1], [r.x1, eaveY, r.z1], [xc, yR, r.z1]);
+}
+
+/** z of the window seat's eye while the train stands at the stop (the nose is at st.stopZ). */
+function seatZ(st) {
+  const seat = TRAIN.cameras.seat;
+  return st.stopZ - TRAIN.length / 2 + (1 - seat.car) * TRAIN.carPitch + seat.pos[2];
+}
+/** The stretch [z0, z1] of the line x = const (station frame) that the window seat sees between two bearings. */
+function seatView(st, x, a0, a1) {
+  const d = x - Math.abs(TRAIN.cameras.seat.pos[0]), rad = Math.PI / 180;
+  return [seatZ(st) + d * Math.tan(a0 * rad), seatZ(st) + d * Math.tan(a1 * rad)];
+}
+
+/**
+ * Where to put the columns of a platform roof so that the window seat looks out between them while the train stands
+ * at the stop. x = column line (station frame), a0 / a1 = bearings (degrees from straight across, + = ahead) of the
+ * left and right limit of what the seat camera shows through its window at this stop. Returns column z from lo to hi
+ * at the given pitch, one column standing just outside the left limit (and, when the bay is wide enough for the
+ * view, the next one just outside the right limit).
+ */
+function columnsClearOfSeat(st, x, lo, hi, bay, a0, a1) {
+  const [v0, v1] = seatView(st, x, a0, a1);
+  const t = v0 - Math.max(0.34, (bay - (v1 - v0)) / 2);       // (0.34: the column base stays out of view too)
+  const out = [];
+  for (let z = t - Math.floor((t - lo) / bay) * bay; z <= hi + 1e-6; z += bay) out.push(z);
+  return out;
 }
 
 /** Window box with flowers below a window (facade frame). */
@@ -179,16 +236,24 @@ export function buildLausanne(b, k) {
   P('slab');
   // ---- the island platform (quai 2 / 3) ----------------------------------------------------------------
   const xc = (EDGE + xb) / 2, hw = 2.72, ye = 4.25, yc = 3.72;
-  const ra = z0 + 24, rb = z1 - 4.5;
-  const cols = roofColumns(ra, rb, 6.2);
+  // the roof: columns every 6.3 m, phased so that none stands in the middle of the window seat's view at the stop
+  // (the seat looks ahead-left there: from 4 degrees to the window's front edge at 68 degrees)
+  const seatSees = seatView(st, xc, 3.9, 67.7);
+  const cols = columnsClearOfSeat(st, xc, z0 + 25.2, z1 - 5.7, 6.3, 3.9, 67.7);
+  const ra = cols[0] - 1.2, rb = cols[cols.length - 1] + 1.2;
   const stairBay = Math.max(1, cols.findIndex((z) => z > st.stopZ - 57.2 - 34) - 1);
   const sm = (cols[stairBay] + cols[stairBay + 1]) / 2;
   const hole = { x0: xc - 0.98, x1: xc + 0.98, z0: sm - 2.25, z1: sm + 2.25 };
   slab(b, { ...plat, x0: EDGE, x1: xb, z0, z1, lo: true, hi: true, holes: [hole], ends: { lo: 'ramp', hi: 'ramp' } });
+  // Everything from here on is drawn without a shadow of its own (b.fine), except the island roof; what should cast
+  // (the house, the roofs, posts, benches, troughs) does so through plain stand-ins: see houseCaster, slim, trough.
+  b.fine = 1;
   stairWell(b, hole, -1, { steel: S(L.METAL, [0.62, 0.62, 0.6], { metal: 0.9, rough: 0.45 }), kerb: concrete });
 
   P('islandRoof');
+  b.fine = 0;
   const soffit = islandRoof(b, { xc, hw, ye, yc, za: ra, zb: rb, cols, steel, zinc, boards, fascia: rose, valA: rose, valB: cream });
+  b.fine = 1;
   P('underRoof');
   const dark = S(L.METAL, [0.07, 0.07, 0.08], { rough: 0.9 });
   const nb = cols.length - 1;
@@ -229,21 +294,26 @@ export function buildLausanne(b, k) {
     if (i % 2 === 1) {
       if (hi || i % 4 === 1) b.at(xc - 0.42, 0, z + 2.0, 0, () => benchC(b, benchWood, steel, 2.0));
       if (hi || i % 4 === 3) b.at(xc + 0.42, 0, z + 2.0, Math.PI, () => benchC(b, benchWood, steel, 2.0));
-      if (i % 4 === 1) b.at(xc, 0, z - 0.75, 0, () => bin(b, steel));
+      if (i % 4 === 1) b.at(xc, 0, z - 0.75, 0, () => { bin(b, steel); casterBox(b, -0.17, 0.12, -0.17, 0.17, 0.8, 0.17); });
     } else {
-      b.at(xc, 0, z + 1.7, 0, () => planterBox(b, atlas, 2.2, tub, { w: 0.62, h: 0.52, cope: tub, plants: ['fleurs', 'geranium', 'fleurs', 'lavender'] }));
+      // (no trough right in front of the window seat: the view there goes out over the tracks to the lake)
+      if (z + 2.8 < seatSees[0] || z + 0.6 > seatSees[1]) b.at(xc, 0, z + 1.7, 0, () => trough(b, atlas, 2.2, tub, { w: 0.62, h: 0.52, cope: tub, plants: ['fleurs', 'geranium', 'fleurs', 'lavender'] }));
       if (i % 4 === 0 && hi) b.at(xc, 0, z - 1.5, 0, () => pot(b, atlas, { r: 0.3, h: 0.5, plant: 'fleurs', plantH: 0.7 }));
     }
   }
   const tz = cols[Math.round(nb * 0.62)];
   b.at(xc - 0.24, 0, tz - 1.2, 0, () => ticketMachine(b, atlas, S(L.METAL, [0.8, 0.8, 0.78], { rough: 0.9 })));
   b.at(xc + 0.24, 0, tz - 1.2, Math.PI, () => ticketMachine(b, atlas, S(L.METAL, [0.8, 0.8, 0.78], { rough: 0.9 })));
-  sheetStand(b, atlas, 'poster3', 'poster4', xc, cols[Math.round(nb * 0.5)] - 1.4, steel);
-  sheetStand(b, atlas, 'poster0', 'poster2', xc, cols[Math.round(nb * 0.92)] - 1.6, steel);
+  casterBox(b, xc - 0.46, 0, tz - 1.6, xc + 0.46, 1.84, tz - 0.8);
+  for (const f of [0.5, 0.92]) {
+    const zs = cols[Math.round(nb * f)] - (f < 0.6 ? 1.4 : 1.6);
+    sheetStand(b, atlas, f < 0.6 ? 'poster3' : 'poster0', f < 0.6 ? 'poster4' : 'poster2', xc, zs, steel);
+    casterBox(b, xc - 0.45, 0.71, zs - 0.035, xc + 0.45, 1.99, zs + 0.035);
+  }
   // open-air ends: name boards, mast lights, the smoking zone, the warning plate
-  b.at(xc, 0, z1 - 2.2, 0, () => postSign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
-  b.at(xc, 0, z0 + 3.5, 0, () => postSign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
-  for (const z of [z0 + 7, z0 + 17]) b.at(xc + 0.6, 0, z, 0, () => mastLight(b, steel));
+  b.at(xc, 0, z1 - 2.2, 0, () => sign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
+  b.at(xc, 0, z0 + 3.5, 0, () => sign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
+  for (const z of [z0 + 7, z0 + 17]) b.at(xc + 0.6, 0, z, 0, () => slim(b, 5.0, () => mastLight(b, steel)));
   smokingZone(b, atlas, xc - 1.6, z0 + 10, xc + 1.4, z0 + 13.2, S(L.METAL, [0.6, 0.6, 0.58], { metal: 0.9, rough: 0.5 }));
   b.at(xc - 0.4, 0, z0 + 15.2, 0, () => benchC(b, benchWood, steel, 2.0));
   b.at(xc, YARD_Y, z1 + 7.6, 0, () => postSign(b, atlas, 'warn', 1.2, 0.43, 1.25, steel, { both: true }));
@@ -314,7 +384,12 @@ export function buildLausanne(b, k) {
   });
   gableRoof(b, WS, eW, sW, { og1: 0, detail: hi, genoise: false, tint: roofTint, oe: 0.55 });
   gableRoof(b, WN, eW, sW, { og0: 0, detail: hi, genoise: false, tint: roofTint, oe: 0.55 });
-  for (const z of [WS.z0 + 7, WS.z0 + 21, WN.z0 + 9, WN.z0 + 24]) b.at((R.x0 + R.x1) / 2 + 2.2, eW + 2.3, z, 0, () => chimney(b, 1.0, 0.6, 1.9, stucco, { pots: 3 }));
+  for (const z of [WS.z0 + 7, WS.z0 + 21, WN.z0 + 9, WN.z0 + 24]) b.at((R.x0 + R.x1) / 2 + 2.2, eW + 2.3, z, 0, () => { chimney(b, 1.0, 0.6, 1.9, stucco, { pots: 3 }); casterBox(b, -0.5, -1, -0.3, 0.5, 1.99, 0.3); });
+  houseCaster(b, WS, eW, sW, { og1: 0, oe: 0.55 });
+  houseCaster(b, WN, eW, sW, { og0: 0, oe: 0.55 });
+  b.push().rotateY(Math.PI / 2);                             // the pavilion's ridge runs across (as gableRoofX)
+  houseCaster(b, { x0: -C.z1, x1: -C.z0, z0: C.x0, z1: C.x1 }, eC, sC, { oe: 0.55 });
+  b.pop();
 
   // centre pavilion: three storeys, a gable with the clock and the name towards the tracks and towards the square
   for (const side of ['E', 'W']) onSide(b, C, side, (len) => {
@@ -342,6 +417,11 @@ export function buildLausanne(b, k) {
     b.push().scale(-1, 1, 1);
     for (const [za, zb] of [[mz0, C.z0 - 0.4], [C.z1 + 0.4, mz1]]) marq(b, -R.x1, -mxo, za, zb, { iron: steel, zinc, boards, valance: rose, yw: 4.55, yo: 3.75, cols: hi ? 6 : 4 });
     marq(b, -C.x1, -mxo, C.z0 - 0.4, C.z1 + 0.4, { iron: steel, zinc, boards, valance: cream, yw: 4.6, yo: 3.75, cols: 4 });
+    // their soffits and front boards as casters
+    for (const [xw, yw, za, zb] of [[-R.x1, 4.55, mz0, C.z0 - 0.4], [-R.x1, 4.55, C.z1 + 0.4, mz1], [-C.x1, 4.6, C.z0 - 0.4, C.z1 + 0.4]]) {
+      casterQuad(b, [-mxo, 3.68, za], [xw, yw - 0.07, za], [xw, yw - 0.07, zb], [-mxo, 3.68, zb]);
+      casterBox(b, -mxo - 0.02, 3.45, za, -mxo, 3.77, zb, 'xX');
+    }
     b.pop();
     for (const z of [mz0 + 9, cz, mz1 - 9]) hangingSign(b, atlas, 'nameA', mxo - 0.25, 3.5, z, 2.7, 0.506, 0.14, dark);
     crossPanel(b, atlas, 'ledA', mxo - 2.4, 3.95, cz + 13, 1.5, 0.52, 0.3, dark, 2.6);
@@ -374,19 +454,19 @@ export function buildLausanne(b, k) {
   for (let z = pz0 + 8; z < pz1 - 4; z += 13) {
     const inHouse = z > R.z0 - 3 && z < R.z1 + 3;
     if (!free(p1x - 0.6, z, 1.5)) continue;
-    if (!inHouse && ok(p1x, z, 3.9)) b.at(p1x - 0.6, 0, z, Math.PI, () => lanternPost(b, steel, { seg: hi ? 8 : 6 }));
+    if (!inHouse && ok(p1x, z, 3.9)) b.at(p1x - 0.6, 0, z, Math.PI, () => slim(b, 3.2, () => lanternPost(b, steel, { seg: hi ? 8 : 6 })));
     else if (!inHouse && ok(p1x - 1.2, z + 4, 1.0) && offCam(p1x - 1.2, z + 4)) b.at(p1x - 1.2, 0, z + 4, Math.PI, () => benchC(b, benchWood, steel, 2.0));
-    if (!inHouse && ok(p1x - 2.4, z - 3, 1.15) && offCam(p1x - 2.4, z - 3)) b.at(p1x - 2.4, 0, z - 3, 0, () => planterBox(b, atlas, 2.6, tub, { w: 0.62, h: 0.5, cope: tub, plants: ['fleurs', 'lavender', 'geranium'] }));
+    if (!inHouse && ok(p1x - 2.4, z - 3, 1.15) && offCam(p1x - 2.4, z - 3)) b.at(p1x - 2.4, 0, z - 3, 0, () => trough(b, atlas, 2.6, tub, { w: 0.62, h: 0.5, cope: tub, plants: ['fleurs', 'lavender', 'geranium'] }));
   }
-  for (const z of [R.z1 + 8, pz1 - 5, R.z0 - 8]) if (ok(p1x - 0.5, z, 2.6) && free(p1x - 0.5, z, 1.9)) b.at(p1x - 0.5, 0, z, Math.PI, () => postSign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
+  for (const z of [R.z1 + 8, pz1 - 5, R.z0 - 8]) if (ok(p1x - 0.5, z, 2.6) && free(p1x - 0.5, z, 1.9)) b.at(p1x - 0.5, 0, z, Math.PI, () => sign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
 
   P('square');
   // ---- the square (Place de la Gare) --------------------------------------------------------------------------
   const sqx = (px0 + 1 + R.x0) / 2;
   for (let z = pz0 + 10; z < pz1 - 6; z += 18) {
-    for (const x of [px0 + 3.2, R.x0 - 2.6]) if (ok(x, z, 4.0) && (!b.low || Math.round((z - pz0) / 18) % 2 === 0)) b.at(x, 0, z, x < sqx ? Math.PI : 0, () => lanternPost(b, steel, { seg: hi ? 8 : 6 }));
+    for (const x of [px0 + 3.2, R.x0 - 2.6]) if (ok(x, z, 4.0) && (!b.low || Math.round((z - pz0) / 18) % 2 === 0)) b.at(x, 0, z, x < sqx ? Math.PI : 0, () => slim(b, 3.2, () => lanternPost(b, steel, { seg: hi ? 8 : 6 })));
     if (z < R.z1 + 2) {                                    // the forecourt on the town side of the house
-      if (ok(sqx, z + 9, 1.2)) b.at(sqx, 0, z + 9, 0, () => planterBox(b, atlas, 3.4, stone, { w: 0.9, h: 0.55, cope: concrete, plants: ['fleurs', 'geranium', 'lavender', 'fleurs'] }));
+      if (ok(sqx, z + 9, 1.2)) b.at(sqx, 0, z + 9, 0, () => trough(b, atlas, 3.4, stone, { w: 0.9, h: 0.55, cope: concrete, plants: ['fleurs', 'geranium', 'lavender', 'fleurs'] }));
       if (ok(sqx + 1.4, z + 9, 1.0) && (hi || z < R.z0)) b.at(sqx + 1.4, 0, z + 9, Math.PI, () => benchC(b, benchWood, steel, 2.0));
     }
   }
@@ -415,6 +495,7 @@ export function buildLausanne(b, k) {
       b.box(hx + 0.32, 0, za, hx + 0.6, 0.42, zb, { ...wallSt, bot: 0.7 }, 'xXzZ');
       b.box(hx + 0.29, 0.42, za - 0.03, hx + 0.63, 0.5, zb + 0.03, concrete, 'xXyYzZ');
       hedge(b, atlas, hx, za, zb, hh, 0.62);
+      casterBox(b, hx - 0.31, 0, za, hx + 0.6, hh, zb);
     }
   }
   P('squareMisc');
@@ -423,8 +504,8 @@ export function buildLausanne(b, k) {
     b.at(-1.2, 0, 0, Math.PI / 2, () => posterCase(b, atlas, 'poster2', 1.75, 0.8, 1.14, mul(steel, 0.9)));
   });
   const fx = C.x0 - 6.5;
-  if (ok(fx, cz - 7, 9)) flagPole(b, atlas, fx, cz - 7, 8.0, S(L.METAL, [0.82, 0.8, 0.74], { rough: 0.8 }), wind, { name: 'flag', w: 1.3, h: 1.3 });
-  if (ok(fx, cz + 7, 9)) flagPole(b, atlas, fx, cz + 7, 8.0, S(L.METAL, [0.82, 0.8, 0.74], { rough: 0.8 }), wind, { name: 'flagVD', w: 1.7, h: 1.13 });
+  if (ok(fx, cz - 7, 9)) { flagPole(b, atlas, fx, cz - 7, 8.0, S(L.METAL, [0.82, 0.8, 0.74], { rough: 0.8 }), wind, { name: 'flag', w: 1.3, h: 1.3 }); casterBox(b, fx - 0.05, 0, cz - 7.05, fx + 0.05, 8, cz - 6.95, 'xXzZ'); }
+  if (ok(fx, cz + 7, 9)) { flagPole(b, atlas, fx, cz + 7, 8.0, S(L.METAL, [0.82, 0.8, 0.74], { rough: 0.8 }), wind, { name: 'flagVD', w: 1.7, h: 1.13 }); casterBox(b, fx - 0.05, 0, cz + 6.95, fx + 0.05, 8, cz + 7.05, 'xXzZ'); }
   b.at(fx - 3, 0, cz, 0, () => fountain(b, steel));
   b.at(R.x0 - 1.4, 0, R.z1 - 6, Math.PI / 2, () => {
     bikeRack(b, S(L.METAL, [0.6, 0.6, 0.6], { metal: 1, rough: 0.6 }), hi ? 6 : 4);
@@ -435,6 +516,7 @@ export function buildLausanne(b, k) {
   b.at(R.x0 - 1.0, 0, R.z1 - 11, Math.PI, () => postSign(b, atlas, 'pVelo', 0.4, 0.4, 2.1, steel));
   b.at(C.x0 - 9, 0, cz - 12, Math.PI, () => { b.cyl(0, 0, 2.3, 0, 0.03, 0.03, 6, steel); picture(b, atlas, 'taxi', -0.035, 2.5, 0, 0.9, 0.34, { rough: 0.25, back: 0.07 }); });
 
+  b.fine = 0;
   P('end');
   return { camera: cam(st, view.pos, view.look, 54), wide: cam(st, wideView.pos, wideView.look, 50) };
 }
@@ -599,8 +681,10 @@ export function buildGeneve(b, k) {
   P('glassHall');
   // ---- the glazed platform hall -----------------------------------------------------------------------------
   const ha = z0 + 5, hb = z1 - 4;
-  const frames = roofColumns(ha, hb, 5.8, 0);
   const xa = EDGE + 1.33, xw = R.x0 - 0.22, ys = 4.75;
+  // frames every 5.9 m, phased so that the window seat looks out between two columns when the train has stopped
+  // (the seat camera shows the column line from 26 degrees behind to 65 degrees ahead: 5.35 m of it)
+  const frames = columnsClearOfSeat(st, xa, ha, hb, 5.9, -26.2, 65.3);
   const hall = glassHall(b, { xa, xb: xw, ys, rise: 1.95, frames, steel, light, glassTint: [0.55, 0.86, 0.82], wallFrom: R.z0, wallTo: R.z1 });
   const under = (x) => hall.y(x);
   P('underHall');
@@ -625,9 +709,13 @@ export function buildGeneve(b, k) {
   }
   P('platFurniture');
   // furniture: planters and benches on the column line, benches and machines against the hall
+  // (the flower troughs stand well back from the platform edge, and the bay the window seat looks into at the stop
+  // is left clear: from the seat one sees the floor and the hall, not the back of a bench)
+  const heroZ = seatZ(st) + 1.7;
   for (let i = 1; i < nf; i++) {
     const z = frames[i];
-    if (i % 2 === 1) b.at(xa + 0.1, 0, z + 2.9, 0, () => planterBox(b, atlas, 2.4, tub, { w: 0.62, h: 0.52, cope: trim, plants: ['fleurs', 'lavender', 'fleurs', 'geranium'] }));
+    if (heroZ > z && heroZ < frames[i + 1]) continue;
+    if (i % 2 === 1) b.at(xa + 1.6, 0, z + 2.9, 0, () => trough(b, atlas, 2.4, tub, { w: 0.62, h: 0.52, cope: trim, plants: ['fleurs', 'lavender', 'fleurs', 'geranium'] }));
     else { b.at(xa + 0.5, 0, z + 2.9, Math.PI, () => benchC(b, benchWood, chrome, 2.0)); if (i % 4 === 0) b.at(xa + 0.1, 0, z + 1.2, 0, () => bin(b, chrome)); }
   }
   onSide(b, R, 'W', (len) => {

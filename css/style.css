@@ -110,9 +110,9 @@ html[data-route="leman"] .bl-r-coast, html:not([data-route="leman"]) .bl-r-leman
 
 /* ===== Destination picker (title screen, end card): one option per ride, the loaded one underlined ===== */
 .bl-dest { display: flex; align-items: stretch; justify-content: center; max-width: 100%; margin: 0 0 clamp(12px, 3vh, 26px); }
-.bl-dest-opt { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 48px; padding: 5px clamp(14px, 3vw, 30px) 11px; color: var(--bl-dim); text-shadow: var(--bl-shadow); transition: color .3s ease; }
+.bl-dest-opt { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 48px; padding: 5px var(--bl-dest-px, clamp(14px, 3vw, 30px)) 11px; color: var(--bl-dim); text-shadow: var(--bl-shadow); transition: color .3s ease; }
 .bl-dest-opt + .bl-dest-opt::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 13px; width: 1px; background: var(--bl-hair); }
-.bl-dest-opt::after { content: ""; position: absolute; left: clamp(14px, 3vw, 30px); right: clamp(14px, 3vw, 30px); bottom: 3px; height: 1px; background: var(--bl-amber); transform: scaleX(0); transform-origin: center; transition: transform .45s var(--bl-ease); }
+.bl-dest-opt::after { content: ""; position: absolute; left: var(--bl-dest-px, clamp(14px, 3vw, 30px)); right: var(--bl-dest-px, clamp(14px, 3vw, 30px)); bottom: 3px; height: 1px; background: var(--bl-amber); transform: scaleX(0); transform-origin: center; transition: transform .45s var(--bl-ease); }
 .bl-dest-label { font-size: .58rem; font-weight: 500; letter-spacing: .34em; text-transform: uppercase; white-space: nowrap; color: var(--bl-faint); padding-left: .34em; transition: color .3s ease; }
 .bl-dest-line { font-family: var(--bl-serif); font-style: italic; font-weight: 500; font-size: 1.1rem; font-size-adjust: .46; line-height: 1.2; white-space: nowrap; }
 .bl-dest-line i { font-family: var(--bl-sans); font-style: normal; font-size: .78em; color: var(--bl-amber); margin: 0 .55em; }
@@ -161,8 +161,16 @@ html[data-route="leman"] .bl-r-coast, html:not([data-route="leman"]) .bl-r-leman
 
 /* camera switcher: text tabs with a thin underline for the active view */
 .bl-cams { display: flex; justify-content: safe center; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -ms-overflow-style: none; margin: 0 calc(var(--bl-pad-l) * -1) 0 calc(var(--bl-pad-r) * -1); padding: 0 var(--bl-pad-r) 0 var(--bl-pad-l);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); }
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--bl-fade-l, 22px), #000 calc(100% - var(--bl-fade-r, 22px)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--bl-fade-l, 22px), #000 calc(100% - var(--bl-fade-r, 22px)), transparent 100%); }
 .bl-cams::-webkit-scrollbar { display: none; }
+/* when the row is wider than the screen (portrait phones): a longer fade and a chevron on each side that has more */
+.bl-cams-wrap { position: relative; }
+.bl-cams-wrap.can-left { --bl-fade-l: 52px; } .bl-cams-wrap.can-right { --bl-fade-r: 52px; }
+.bl-cams-more { position: absolute; top: 0; height: 44px; width: 26px; display: grid; place-items: center; pointer-events: none; color: var(--bl-amber); opacity: 0; transition: opacity .3s ease; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+.bl-cams-more::before { content: ""; width: 7px; height: 7px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: translateX(-2px) rotate(45deg); }
+.bl-cams-more--l { left: calc(2px - var(--bl-pad-l)); } .bl-cams-more--l::before { transform: translateX(2px) rotate(-135deg); }
+.bl-cams-more--r { right: calc(2px - var(--bl-pad-r)); }
+.bl-cams-wrap.can-left .bl-cams-more--l, .bl-cams-wrap.can-right .bl-cams-more--r { opacity: 1; }
 .bl-cam { position: relative; flex: none; min-height: 44px; min-width: 44px; padding: 0 13px; font-size: .69rem; font-weight: 500; letter-spacing: .17em; text-transform: uppercase; white-space: nowrap; color: var(--bl-dim); text-shadow: var(--bl-shadow); transition: color .3s ease; }
 .bl-cam::after { content: ""; position: absolute; left: 13px; right: 13px; bottom: 9px; height: 1px; background: var(--bl-amber); transform: scaleX(0); transform-origin: center; transition: transform .45s var(--bl-ease); }
 .bl-cam[aria-pressed="true"] { color: var(--bl-ink); }
@@ -222,7 +230,8 @@ html[data-route="leman"] .bl-r-coast, html:not([data-route="leman"]) .bl-r-leman
 .bl-end .bl-sub { font-size: clamp(.98rem, min(4.2vw, 5vh), 1.3rem); color: var(--bl-dim); max-width: 26em; }
 .bl-end .bl-stage-foot { width: 100%; }
 .bl-end-views { margin: clamp(12px, 3.4vh, 26px) 0 0; font-size: .6rem; font-weight: 500; letter-spacing: .34em; text-transform: uppercase; color: var(--bl-faint); padding-left: .34em; }
-.bl-end .bl-cams { align-self: stretch; margin-top: 0; }
+.bl-end .bl-cams-wrap { align-self: stretch; }
+.bl-end .bl-cams { margin-top: 0; }
 
 /* ===== Settings panel ===== */
 .bl-panel { position: absolute; z-index: 3; top: calc(var(--bl-pad-t) + 52px); right: calc(var(--bl-pad-r) - 4px); width: min(336px, calc(100% - var(--bl-pad-l) - var(--bl-pad-r) + 8px)); max-height: calc(100% - var(--bl-pad-t) - 64px); overflow-y: auto; padding: 16px 16px 12px; border-radius: 16px; background: rgba(13, 16, 28, .9); border: 1px solid rgba(255, 246, 234, .14); box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
@@ -288,10 +297,20 @@ html[data-route="leman"] .bl-r-coast, html:not([data-route="leman"]) .bl-r-leman
   .bl-dest { margin-bottom: 8px; }
   .bl-end .bl-end-dest { display: none; }
   .bl-end .bl-dest-opt { min-height: 44px; padding-top: 2px; padding-bottom: 8px; }
-  /* the end card holds a name, a line, a button, the picker and the cameras: on a phone held sideways the line goes */
-  .bl-end .bl-sub { display: none; }
+  /* A phone held sideways is wide and short: the button and the destination picker share one row (they wrap onto
+     two when the screen is too narrow for both), which keeps the picker off the train on the title screen and
+     leaves the end card room for its closing line. */
+  .bl-title .bl-stage-foot, .bl-end .bl-stage-foot { flex-flow: row wrap; align-items: center; justify-content: center; column-gap: clamp(10px, calc(10px + (100vw - 667px) * .12), 34px); row-gap: 6px; }
+  .bl-title .bl-stage-foot { width: 100%; }
+  .bl-title .bl-dest, .bl-end .bl-dest { margin: 0; --bl-dest-px: clamp(9px, calc(9px + (100vw - 667px) * .05), 30px); }
+  .bl-title .bl-cta, .bl-end .bl-cta { padding: 0 clamp(1.3em, calc(1.3em + (100vw - 667px) * .05), 2.1em) 0 clamp(1.5em, calc(1.5em + (100vw - 667px) * .05), 2.4em); }
+  .bl-title .bl-dest-opt { min-height: 48px; padding-top: 3px; padding-bottom: 9px; }
+  .bl-stage-foot > .bl-hint, .bl-stage-foot > .bl-rotate, .bl-stage-foot > .bl-end-views, .bl-stage-foot > .bl-cams-wrap { flex: 0 0 100%; }
+  .bl-stage-foot > .bl-cams-wrap { min-width: 0; max-width: 100%; }
+  .bl-stage-foot > .bl-hint { margin-top: 4px; }
+  .bl-stage-foot > .bl-rotate { justify-content: center; margin-top: 0; }
+  .bl-end .bl-stage-foot > .bl-end-views { margin-top: 2px; }
   .bl-end .bl-stage-foot > * { flex-shrink: 0; }
-  .bl-end .bl-dest { margin-top: 12px; }
   .bl-scrim--bottom { height: 170px; }
   .bl-caption { bottom: calc(var(--bl-pad-b) + 100px); }
   .bl-resume span:first-child { width: 56px; height: 56px; }
