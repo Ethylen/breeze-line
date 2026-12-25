@@ -377,7 +377,9 @@ export function makeGlassMaterial(ctx, car) {
           float absorb = mix(0.10, kind > 1.5 && kind < 2.5 ? 0.42 : 0.30, outside);
           if (kind > 2.5) absorb = 0.05;
           float T = (1.0 - fres * mix(0.35, 1.0, outside)) * (1.0 - absorb) * (1.0 - film * 2.0);
-          if (outside < 0.5) spec *= 0.18;
+          if (outside < 0.5) spec *= 0.18;${ctx.world.waterSide === 1 ? `
+          // Léman: the hero seat looks away from the sun; the car body stands between the sun and the inner face of this pane
+          if (outside < 0.5) spec = reflectedLight.indirectSpecular * 0.18;` : ''}
 
           // ---- fake lit saloon (only from outside, only when the real interior is absent) ----------
           vec3 inner = vec3(0.0);
@@ -440,7 +442,7 @@ export function makeGlassMaterial(ctx, car) {
           gl_FragColor = vec4(premul / alpha, alpha);
         }`);
   };
-  mat.customProgramCacheKey = () => 'bl-train-glass';
+  mat.customProgramCacheKey = () => (ctx.world.waterSide === 1 ? 'bl-train-glass-lake' : 'bl-train-glass');
   return mat;
 }
 
