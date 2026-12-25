@@ -6,7 +6,7 @@
 //   node tools/shot.mjs --seq 0,10,20,30 --cam cinematic --out shots/seq.png      (writes seq_0.png, seq_10.png ...)
 //
 // Options: --t <rideTime>  --cam <mode>  --campos x,y,z  --look x,y,z  --fov deg  --modules a,b  --skip a,b
-//          --base a,b (load the stable baseline copy of those modules from src/modules/baseline/)
+//          --route coast|leman (which ride; default coast)
 //          --q low|medium|high|ultra  --size WxH (default 960x540)  --nopost  --ui (keep UI visible, no still mode)
 //          --wait ms (extra wait, default 0)  --live seconds (run the real loop with autostart and capture at the end)
 //          --start T (with --live: start the ride clock at T, e.g. --live 6 --start 58 to see the arrival and end card)
@@ -14,7 +14,8 @@
 // Runs on software WebGL, so a frame can take several seconds: be patient, keep sizes modest.
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { startServer, ROOT } from './serve.mjs';
 
@@ -35,6 +36,27 @@ for (let i = 0; i < argv.length; i++) {
 const [W, H] = String(args.size || '960x540').split('x').map(Number);
 const out = path.resolve(ROOT, args.out || 'shots/shot.png');
 mkdirSync(path.dirname(out), { recursive: true });
+
+// At most MAX_PARALLEL renders at once on the machine (software WebGL uses every core): wait for a free slot.
+const MAX_PARALLEL = 2, LOCK_DIR = path.join(tmpdir(), 'bl-shot-locks');
+mkdirSync(LOCK_DIR, { recursive: true });
+let slot = null;
+for (const t0 = Date.now(); !slot;) {
+  for (let i = 0; i < MAX_PARALLEL && !slot; i++) {
+    const f = path.join(LOCK_DIR, `slot${i}`);
+    try { writeFileSync(f, String(process.pid), { flag: 'wx' }); slot = f; } catch {
+      try {
+        const pid = Number(readFileSync(f, 'utf8'));
+        let alive = true; try { process.kill(pid, 0); } catch { alive = false; }
+        if (!alive || Date.now() - statSync(f).mtimeMs > 15 * 60 * 1000) rmSync(f, { force: true });
+      } catch { /* raced with another process */ }
+    }
+  }
+  if (!slot) { if (Date.now() - t0 > 30 * 60 * 1000) { console.log('[shot] no free render slot after 30 min'); process.exit(1); } await new Promise((r) => setTimeout(r, 700 + Math.random() * 600)); }
+}
+const release = () => { if (slot) { rmSync(slot, { force: true }); slot = null; } };
+process.on('exit', release);
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { release(); process.exit(1); });
 
 const { server, port } = await startServer(0);
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
@@ -65,7 +87,7 @@ const times = args.seq ? String(args.seq).split(',').map(Number) : [args.t !== u
 const live = args.live !== undefined;
 if (!live && !args.ui) q.set('t', String(times[0]));
 if (live) { q.set('autostart', '1'); if (args.start !== undefined) q.set('start', String(args.start)); }
-for (const k of ['cam', 'campos', 'look', 'fov', 'modules', 'skip', 'base', 'q']) if (args[k] !== undefined && args[k] !== true) q.set(k, String(args[k]));
+for (const k of ['cam', 'campos', 'look', 'fov', 'modules', 'skip', 'q', 'route']) if (args[k] !== undefined && args[k] !== true) q.set(k, String(args[k]));
 if (args.nopost) q.set('nopost', '1');
 if (!q.has('q')) q.set('q', 'medium');
 

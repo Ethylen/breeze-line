@@ -2,6 +2,7 @@
 // Creates the renderer, the shared context, loads the modules, runs the ride clock and the frame loop.
 import * as THREE from 'three';
 import { CONFIG, QUALITY, pickQuality, fitFov } from './core/config.js';
+import { ROUTE, ROUTE_ID, ROUTES, switchRoute } from './core/route.js';
 import { world } from './core/world.js';
 import { ride } from './core/ride.js';
 import { TRAIN } from './core/trainspec.js';
@@ -40,6 +41,7 @@ function emitter() {
 }
 
 async function boot() {
+  document.documentElement.dataset.route = ROUTE_ID;
   const container = document.getElementById('app');
   const canvas = document.getElementById('view');
   let storedQ = null;
@@ -92,6 +94,9 @@ async function boot() {
     get rideTime() { return rideClock; },
     get duration() { return CONFIG.ride.endAt; },
     setLoading(progress, label) { events.emit('loading', progress, label); },
+    /** The ride that is loaded, and the others on offer. setRoute stores the choice and reloads the page on it. */
+    route: ROUTE, routes: ROUTES,
+    setRoute(id) { switchRoute(id); },
     quality,
   };
   const TITLE_TIME = -1; // ride time shown while waiting on the title screen (train at the platform, doors open)
@@ -109,6 +114,7 @@ async function boot() {
   const ctx = {
     THREE, renderer, scene, camera, canvas, container,
     world, ride, TRAIN, CONFIG, QUALITY, quality, GLSL,
+    route: ROUTE, routeId: ROUTE_ID,
     uniforms, shared: {}, app, params, debug: DEBUG,
     rideState: ride.stateAt(TITLE_TIME, {}),
     modules: {},
@@ -135,7 +141,7 @@ async function boot() {
   window.addEventListener('resize', resize);
   resize();
 
-  initLoader(app);
+  initLoader(app, ROUTE);
   app.setLoading(0, 'terrain data');
   await new Promise((r) => setTimeout(r, 0));
   ctx.shared.heightField = await bakeHeightField(quality, (p) => app.setLoading(p * 0.12, 'terrain data'));
