@@ -9,6 +9,7 @@ import { terrainShaderCommon } from '../material.js';
 import { PARCEL } from './params.js';
 
 export const AIR_HAZE = { start: 1400, k: 0.00007 };
+export const GROUND_AMBIENT_LIFT = 2.3;
 const f = (n) => { const s = Number(n).toFixed(6); return s.includes('.') ? s : s + '.0'; };
 
 export function createLemanGroundMaterial({ THREE, GLSL, uniforms, worldMap, hf, detail, quality, world, parcels }) {
@@ -46,16 +47,16 @@ varying vec4 vTMask;
 varying vec4 vTCover;
 
 // linear albedos (a summer evening: saturated but dark greens, pale stony soil, warm stone)
-const vec3 LM_GRASS       = vec3(0.027, 0.100, 0.013);
-const vec3 LM_GRASS_LIGHT = vec3(0.058, 0.165, 0.022);
-const vec3 LM_HAY         = vec3(0.170, 0.175, 0.060);
+const vec3 LM_GRASS       = vec3(0.046, 0.104, 0.022);
+const vec3 LM_GRASS_LIGHT = vec3(0.110, 0.168, 0.040);
+const vec3 LM_HAY         = vec3(0.200, 0.195, 0.070);
 const vec3 LM_CROP        = vec3(0.330, 0.255, 0.105);
 const vec3 LM_SOIL        = vec3(0.205, 0.150, 0.100);
 const vec3 LM_STONE       = vec3(0.420, 0.355, 0.270);
 const vec3 LM_ASPHALT     = vec3(0.082, 0.080, 0.080);
 const vec3 LM_PAVING      = vec3(0.215, 0.200, 0.180);
 
-struct BlGround { vec3 albedo; float rough; vec3 N; float ao; float sun; };
+struct BlGround { vec3 albedo; float rough; vec3 N; float ao; float sun; vec3 amb; };
 
 BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   float h = P.y, shore = mask.x, track = mask.y, inlet = mask.z, pad = mask.w;
@@ -112,6 +113,7 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   grass = mix(grass, LM_HAY * (0.86 + 0.28 * swath) * (0.9 + 0.2 * fract(pc.a * 9.7)), hayW * 0.85);
   grass = mix(grass, LM_CROP * (0.85 + 0.3 * nFin.a) * (0.93 + 0.14 * swath), cropW * 0.92);
   grass *= 0.80 + 0.40 * g1.b;
+  grass *= 0.90 + 0.20 * g2.b;                                                   // the sward's fine grain
   grass *= mix(vec3(0.84, 0.92, 0.96), vec3(1.08, 1.06, 0.90), macro);
   vec3 col = grass;
 
@@ -166,14 +168,15 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   float uN = nClu.r * 0.55 + nMid.a * 0.45;
   vec3 ucol = mix(asphalt, paving, smoothstep(0.52, 0.62, uN) * 0.8);
   ucol = mix(ucol, BL_GRAVEL * 0.9 * (0.7 + 0.6 * g2.b), smoothstep(0.28, 0.20, uN) * 0.7);
-  ucol = mix(ucol, grass, smoothstep(0.64, 0.70, nClu.b * 0.6 + nMid.r * 0.4) * 0.7 * (1.0 - smoothstep(0.75, 0.95, urban)));
+  float lawn = smoothstep(0.64, 0.70, nClu.b * 0.6 + nMid.r * 0.4) * 0.7 * (1.0 - smoothstep(0.75, 0.95, urban));
+  ucol = mix(ucol, grass, lawn);
   col = mix(col, ucol, urban * (1.0 - stoneW * 0.7));
 
   // ---- railway: ballast bed and yards, then grassy shoulders with spilled stone -------------------
   float bed = 1.0 - smoothstep(2.9, 3.9, track + (nFin.a - 0.5) * 0.8);
   float bank = (1.0 - smoothstep(3.9, 11.0, track + (nFin.r - 0.5) * 4.0)) * (1.0 - bed);
   vec3 gravel = BL_GRAVEL * (0.62 + 0.7 * g2.b) * mix(vec3(0.94, 0.97, 1.02), vec3(1.14, 0.97, 0.80), nFin.g);
-  vec3 verge = mix(grass * vec3(1.05, 0.98, 0.80), BL_GRAVEL * vec3(1.0, 0.95, 0.86) * (0.7 + 0.5 * g1.b), smoothstep(0.45, 0.75, nClu.g * 0.6 + nFin.r * 0.4) * 0.7);
+  vec3 verge = mix(grass * vec3(1.05, 0.98, 0.80), BL_GRAVEL * vec3(1.0, 0.95, 0.86) * (0.7 + 0.5 * g1.b), smoothstep(0.45, 0.75, nClu.g * 0.6 + nFin.r * 0.4) * 0.7 * (1.0 - smoothstep(4.6, 7.4, track)));
   col = mix(col, verge, bank * 0.8 * (1.0 - urban * 0.5));
   col = mix(col, gravel, max(bed, bank * max(g2.a, g1.a) * 0.8));
 
@@ -244,8 +247,8 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   vec3 N = vec3(-(S.x + dS.x), 1.0, -(S.y + dS.y));
   N = normalize(normalize(N) + rk.bump * max(stoneW, wallW) * 0.9);
   // grass, vines and tree crowns stand up into the low sun: they catch far more of it than the flat ground would
-  float vegW = (1.0 - max(max(bed, pad), max(quayW, urban * 0.75))) * (1.0 - stoneW) * (1.0 - pebW) * (1.0 - mudW) * (1.0 - wallW) * smoothstep(0.2, 0.6, h);
-  N = normalize(N + normalize(vec3(BL_SUN_DIR.x, 0.0, BL_SUN_DIR.z)) * 0.50 * vegW * (1.0 - 0.6 * rowShade));
+  float vegW = (1.0 - max(max(bed, pad), max(quayW, urban * 0.75 * (1.0 - lawn)))) * (1.0 - stoneW) * (1.0 - pebW) * (1.0 - mudW) * (1.0 - wallW) * smoothstep(0.2, 0.6, h);
+  N = normalize(N + normalize(vec3(BL_SUN_DIR.x, 0.0, BL_SUN_DIR.z)) * ${lean ? '0.45' : '0.80'} * vegW * (1.0 - 0.6 * rowShade));   // (low tier: no shadow map, so nothing ever lies in the train's shadow: less)
 
   // ---- occlusion / sun -----------------------------------------------------------------------------
   float ao = 1.0 - 0.30 * smoothstep(0.0, 0.9, conc);
@@ -257,6 +260,9 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   BlGround g;
   g.albedo = col; g.rough = rough; g.N = N; g.ao = ao;
   g.sun = sunVis * (1.0 - 0.78 * rowShade);
+  // standing plants gather sky light from all round (a flat Lambert ground under-counts it): shaded meadow,
+  // vines and woods stay a readable cool green instead of sinking to black
+  g.amb = mix(vec3(1.0), vec3(${f(GROUND_AMBIENT_LIFT * 0.86)}, ${f(GROUND_AMBIENT_LIFT)}, ${f(GROUND_AMBIENT_LIFT * 1.22)}), vegW);
   return g;
 }
 `;
@@ -286,7 +292,7 @@ diffuseColor.rgb = blG.albedo;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = blG.rough;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(mat3(viewMatrix) * blG.N);')
       .replace('#include <lights_fragment_begin>', lights)
-      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= blG.ao;
+      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= blG.ao * blG.amb;
 reflectedLight.indirectSpecular *= mix(blG.ao, 1.0, 0.5);`)
       // the long distances across the lake: a thin uniform haze on top of the shared height fog (the panorama
       // mesh, which continues this ground, applies the same term: terrain/leman/panorama.js)

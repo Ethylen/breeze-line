@@ -333,6 +333,8 @@ export function createLemanPlacement(ctx) {
       const lim = maxTop(x, z, s) - y;
       if (h > lim) { if (lim < 0.6) continue; h = lim; }
       if (viewCorridor(x, z) > 0.5) h = Math.min(h, 1.1);
+      // the lake-side foreground belongs to the meadow: no dark bramble mounds in front of the window
+      if (s.lat > 0 && s.trackDist < 30) { if (s.trackDist < 16) continue; h = Math.min(h, 0.9); w = Math.min(w, 2.2); }
       if (!free(x, z, w * 0.35)) continue;
       occupy(x, z, w * 0.35);
       shrubs.push({ x, z, y: y - 0.1 * h, w, h, yaw: r5 * TAU, species: 0, rnd: rng(), dry: clamp(clump + (rng() - 0.5) * 0.4, 0, 1), caster: casts(s, 40, 14) && h > 0.8 });

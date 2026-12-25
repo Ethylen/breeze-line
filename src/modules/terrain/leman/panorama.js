@@ -323,8 +323,8 @@ export function createPanorama({ ctx, heights, detail }) {
 
         // ---- light: the low sun from over the Jura (alpenglow), the blue sky in the shadows --------
         float ndl = max(dot(N, BL_SUN_DIR), 0.0);
-        ndl = mix(ndl, ndl * 0.75 + 0.25 * max(dot(Ng, BL_SUN_DIR), 0.0) + 0.04, snow);         // snow scatters
-        vec3 sun = BL_SUN_COLOR * mix(vec3(1.0, 1.04, 1.30), vec3(1.0, 1.06, 1.55), snow) * BL_SUN_INTENSITY * sunVis;             // rose rather than orange
+        ndl = mix(ndl, ndl * 0.70 + 0.30 * max(dot(Ng, BL_SUN_DIR), 0.0) + 0.09, snow);         // snow scatters
+        vec3 sun = BL_SUN_COLOR * mix(vec3(1.0, 1.04, 1.30), vec3(1.0, 0.93, 1.42), snow) * BL_SUN_INTENSITY * sunVis;             // rose rather than orange
         vec3 amb = mix(vec3(0.052, 0.052, 0.064), vec3(0.086, 0.120, 0.225), N.y * 0.5 + 0.5);
         amb *= 0.75 + 0.25 * sunVis;
         vec3 lit = col * (sun * ndl * RECIPROCAL_PI + amb);
@@ -334,6 +334,7 @@ export function createPanorama({ ctx, heights, detail }) {
         float d = length(ray);
         float fLow = blFogAmount(cameraPosition, P);                    // the haze layer over the lake
         float fAir = 1.0 - exp(-max(d - ${AIR_HAZE.start.toFixed(1)}, 0.0) * ${AIR_HAZE.k.toFixed(6)});
+        fAir *= 1.0 - 0.38 * alps * smoothstep(SNOW_LINE - 250.0, SNOW_LINE + 350.0, P.y);   // the summits stand above the haze, in the last light
         float fog = 1.0 - (1.0 - fLow) * (1.0 - fAir);
         // into the sun the haze glows: keep the Jura a dark ridge under it rather than a bright bank of fog
         vec3 fogCol = blFogColor(ray);

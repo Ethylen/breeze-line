@@ -80,7 +80,7 @@ void main() {
     leafC *= 0.8 + 0.4 * fine;
     vec3 alb = mix(leafC, vec3(0.085, 0.060, 0.045), tx.g) * (0.34 + 1.0 * tx.r);
     float ao = mix(0.30, 1.0, tx.b) * mix(0.36, 1.0, smoothstep(0.1, 0.8, vInfo.z));
-    col = alb * (vegAmbient(N) * ao + vegSun(N, V, 0.62 * (1.0 - tx.g) * mix(0.55, 1.0, tx.b), 0.45) * shadow * mix(0.42, 1.0, ao));
+    col = alb * (vegAmbient(N) * ao * 1.9 + vegSun(N, V, 0.62 * (1.0 - tx.g) * mix(0.55, 1.0, tx.b), 0.45) * shadow * mix(0.42, 1.0, ao));
   }
   gl_FragColor = vec4(col, a);
   ${fragEnd}

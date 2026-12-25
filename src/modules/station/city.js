@@ -2,7 +2,9 @@
 // x = metres from our track centre line (+x = lake side), y = metres above the platform top, z = world z.
 // Nothing in here is used by the coast route.
 import { L, S } from './builder.js';
-import { picture, pendant, globe, lampLight } from './furniture.js';
+import { picture, pendant, globe, lampLight, bench } from './furniture.js';
+import { wall, reveal, mould, windowUnit } from './parts.js';
+import { valance } from './canopy.js';
 
 export const EDGE = 1.62;            // platform edge from a track centre (world.PLATFORM_EDGE_OFFSET)
 export const DROP = 1.58;            // platform top -> a little below the yard (formation) level
@@ -49,6 +51,7 @@ export function bayFloor(b, x0, x1, z0, z1, st, o = {}) {
 
 /** Two-tone stone slabs laid as a chequerboard ("damier"). cell = slab size. */
 export function checkerFloor(b, x0, x1, z0, z1, stA, stB, cell, holes = []) {
+  if (b.low) cell *= 1.5;                                 // larger slabs on the low tier (a quad per slab)
   const nx = Math.max(1, Math.round((x1 - x0) / cell)), nz = Math.max(1, Math.round((z1 - z0) / cell));
   const dx = (x1 - x0) / nx, dz = (z1 - z0) / nz;
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -441,13 +444,15 @@ export function glassHall(b, k) {
     const pm = arc(0.5); b.cyl(xm, ys + 0.05, pm[1] - 0.26, z, 0.012, 0.012, 4, k.light);      // king rod
     const against = k.wallFrom !== undefined && z > k.wallFrom - 0.01 && z < k.wallTo + 0.01;
     for (const x of against ? [xa] : [xa, xb]) {
-      b.lathe(x, z, [[0.2, 0], [0.2, 0.08], [0.13, 0.16], [0.12, 0.8], [0.145, 0.84], [0.095, 0.92], [0.085, ys - 0.5], [0.13, ys - 0.44], [0.1, ys - 0.38], [0.17, ys - 0.06], [0.17, ys - 0.02]], b.low ? 8 : 10, { ...k.steel, bot: 0.7 }, { tints: [0.6, 0.7, 0.8, 0.9, 1, 1, 1, 1, 1, 1, 1] });
+      if (b.low) b.lathe(x, z, [[0.2, 0], [0.2, 0.08], [0.12, 0.2], [0.12, 0.8], [0.09, 0.92], [0.085, ys - 0.5], [0.13, ys - 0.42], [0.17, ys - 0.06], [0.17, ys - 0.02]], 6, { ...k.steel, bot: 0.7 }, { tints: [0.6, 0.7, 0.85, 1, 1, 1, 1, 1, 1] });
+      else b.lathe(x, z, [[0.2, 0], [0.2, 0.08], [0.13, 0.16], [0.12, 0.8], [0.145, 0.84], [0.095, 0.92], [0.085, ys - 0.5], [0.13, ys - 0.44], [0.1, ys - 0.38], [0.17, ys - 0.06], [0.17, ys - 0.02]], 10, { ...k.steel, bot: 0.7 }, { tints: [0.6, 0.7, 0.8, 0.9, 1, 1, 1, 1, 1, 1, 1] });
       // brackets along the platform
       for (const s of [-1, 1]) {
         if ((s < 0 && fi === 0) || (s > 0 && fi === frames.length - 1)) continue;
         const pts = [];
-        for (let q = 0; q <= 5; q++) { const a = (q / 5) * Math.PI / 2; pts.push([x, ys - 0.9 + Math.sin(a) * 0.85, z + s * (0.1 + (1 - Math.cos(a)) * 0.85)]); }
-        b.tube(pts, 0.022, 4, k.steel);
+        const nq = b.low ? 3 : 5;
+        for (let q = 0; q <= nq; q++) { const a = (q / nq) * Math.PI / 2; pts.push([x, ys - 0.9 + Math.sin(a) * 0.85, z + s * (0.1 + (1 - Math.cos(a)) * 0.85)]); }
+        b.tube(pts, 0.022, b.low ? 3 : 4, k.steel);
       }
     }
     if (against) b.box(xb - 0.02, ys - 0.5, z - 0.12, xb + 0.2, ys - 0.02, z + 0.12, k.steel, 'xyzZ');   // corbel on the building
@@ -474,7 +479,7 @@ export function lampion(b, x, y, z, len, metal, o = {}) {
   b.cyl(x, y - len, y, z, 0.008, 0.008, 4, metal);
   const yb = y - len, r = o.r ?? 0.17;
   b.lathe(x, z, [[0.03, yb + 0.02], [0.075, yb - 0.02], [0.08, yb - 0.05]], 8, metal);
-  globe(b, x, yb - 0.05 - r * 0.9, z, r, { rings: b.low ? 4 : 6, gseg: b.low ? 8 : 10, power: o.power ?? 2.4, range: o.range ?? 8.5, emis: o.emis ?? 5, glow: 0.7 });
+  globe(b, x, yb - 0.05 - r * 0.9, z, r, { rings: b.low ? 4 : 6, gseg: b.low ? 8 : 10, power: o.power ?? 2.4, range: o.range ?? 8.5, emis: o.emis ?? 4.2, glow: 0.7 });
   b.lathe(x, z, [[0.05, yb - 0.05 - r * 1.75], [0.03, yb - 0.05 - r * 1.95], [0.001, yb - 0.05 - r * 2.0]], 6, metal);
 }
 
@@ -485,7 +490,7 @@ export function twinGlobes(b, x, y, z, metal, o = {}) {
   for (const s of [-1, 1]) {
     b.cyl(x, y - 0.1, y, z + s * arm, 0.012, 0.012, 4, metal);
     b.lathe(x, z + s * arm, [[0.03, y - 0.08], [0.07, y - 0.12], [0.075, y - 0.15]], 8, metal);
-    globe(b, x, y - 0.15 - 0.15, z + s * arm, 0.16, { rings: b.low ? 4 : 6, gseg: b.low ? 8 : 10, power: o.power ?? 2.0, range: o.range ?? 8, emis: 5, glow: 0.65 });
+    globe(b, x, y - 0.15 - 0.15, z + s * arm, 0.16, { rings: b.low ? 4 : 6, gseg: b.low ? 8 : 10, power: o.power ?? 2.0, range: o.range ?? 8, emis: 3.6, glow: 0.55 });
   }
 }
 
@@ -497,6 +502,91 @@ export function mastLight(b, metal, o = {}) {
   b.box(-0.52, H - 0.05, -0.07, -0.12, H - 0.04, 0.07, S(L.ATLAS, [1.0, 0.86, 0.6], { emis: 7, uv0: [0, 0], rough: 0.4 }), 'y');
   b.lamp(-0.3, H - 0.1, 0, lampLight(o.power ?? 3.4), o.range ?? 11, { down: 1 });
   b.sprite(-0.32, H - 0.07, 0, 0.6, lampLight(0.18));
+}
+
+// =================================================================================================
+// Low-tier stand-ins (phones): the same things with a fraction of the triangles
+// =================================================================================================
+/** Platform bench: furniture.bench, or on the low tier plain end frames, one seat board and one back board. */
+export function benchC(b, wood, iron, len = 2.0) {
+  if (!b.low) { bench(b, wood, iron, len); return; }
+  const hz = len / 2, slat = { ...wood, rot: false, ts: 0.9 };
+  for (const z of [-hz + 0.12, hz - 0.12]) {
+    b.box(-0.255, 0, z - 0.02, -0.215, 0.64, z + 0.02, iron, 'xXzZ');
+    b.box(0.165, 0, z - 0.02, 0.205, 0.86, z + 0.02, iron, 'xXzZ');
+    b.box(-0.255, 0.62, z - 0.022, 0.18, 0.66, z + 0.022, iron, 'YzZ');
+  }
+  b.box(-0.24, 0.435, -hz, 0.215, 0.465, hz, slat, 'xXYzZ');
+  b.push().translate(0.193, 0.53, 0).rotateZ(-0.16);
+  b.box(-0.014, 0, -hz, 0.014, 0.33, hz, slat, 'xXYzZ');
+  b.pop();
+}
+
+/**
+ * Low-tier facade: the openings of buildings.facade with plain joinery (one glazing bar, a sill, no surrounds,
+ * quoins or shutters) in a coarser wall. Same arguments.
+ */
+export function facadeLite(b, len, y0, y1, items, k) {
+  const ops = items.map((it) => ({ ...it, x0: it.x - it.w / 2, x1: it.x + it.w / 2, depth: 0.24 }));
+  const shade = (x, y) => (0.80 + 0.2 * Math.min(1, (y1 - y) / 0.9)) * (0.86 + 0.14 * Math.min(1, (y - y0) / 0.7)) * (k.shade ?? 1);
+  wall(b, 0, len, y0, y1, k.stucco, ops, { shade, cell: 3.4, archSeg: 5 });
+  const dark = { ...k.stucco, tint: k.stucco.tint.map((c) => c * 0.8) };
+  for (const p of ops) {
+    reveal(b, p, p.depth, dark, { sillSt: k.stone });
+    const pic = p.pic ? k.atlas.r(p.pic) : k.atlas.r('winDark');
+    const lit = p.pic && p.pic !== 'winDark' ? (p.lit ?? 2.4) : 0;
+    windowUnit(b, p, { wood: p.kind === 'door' ? (p.wood || k.wood) : k.wood, depth: 0.18, lit, rect: pic, bars: p.kind === 'door' ? 0 : 1 });
+    if (p.kind === 'win' && p.y0 > 0.2) b.box(p.x0 - 0.16, p.y0 - 0.09, 0, p.x1 + 0.16, p.y0, 0.1, k.stone, 'xXYZ');
+  }
+  if (k.plinth) {
+    let x = 0;
+    const doors = ops.filter((p) => p.kind === 'door' && p.y0 < y0 + k.plinth).sort((a, c) => a.x0 - c.x0);
+    for (const d of [...doors, { x0: len, x1: len }]) {
+      if (d.x0 - 0.16 > x + 0.05) b.box(x, y0, 0, d.x0 - 0.16, y0 + k.plinth, 0.035, { ...k.stone, bot: 0.7 }, 'YZ');
+      x = d.x1 + 0.16;
+    }
+  }
+  for (const y of k.band || []) mould(b, 0, len, [[0, y + 0.09], [0.05, y + 0.07], [0.05, y - 0.07], [0, y - 0.09]], k.stone);
+}
+
+/** Low-tier marquise (canopy.marquise without rafters and scroll brackets, plain columns, wider valance boards). */
+export function marquiseLite(b, xw, xo, za, zb, k) {
+  const { yw, yo } = k;
+  const slope = (yw - yo) / (xw - xo), xcol = xo + 0.4, ycol = yo + (xcol - xo) * slope - 0.2;
+  b.occluder(xo, za, xw, zb, yo - 0.1);
+  const nz = Math.max(1, Math.round((zb - za) / 6));
+  for (let i = 0; i < nz; i++) {
+    const z0 = za + (zb - za) * i / nz, z1 = za + (zb - za) * (i + 1) / nz;
+    b.quad([xo, yo, z1], [xw, yw, z1], [xw, yw, z0], [xo, yo, z0], { ...k.zinc, rot: true });
+    b.quad([xo, yo - 0.07, z0], [xw, yw - 0.07, z0], [xw, yw - 0.07, z1], [xo, yo - 0.07, z1], k.boards, null, [0.95, 0.7, 0.7, 0.95]);
+  }
+  const fas = { ...k.valance, double: true };
+  b.quad([xo, yo - 0.16, za], [xo, yo - 0.16, zb], [xo, yo + 0.02, zb], [xo, yo + 0.02, za], fas);
+  b.quad([xo, yo - 0.16, za], [xw, yw - 0.16, za], [xw, yw + 0.02, za], [xo, yo + 0.02, za], fas);
+  b.quad([xo, yo - 0.16, zb], [xw, yw - 0.16, zb], [xw, yw + 0.02, zb], [xo, yo + 0.02, zb], fas);
+  valance(b, [xo - 0.012, yo - 0.14, za], [xo - 0.012, yo - 0.14, zb], 0.3, k.valance, { w: 0.64 });
+  b.box(xo - 0.13, yo - 0.1, za - 0.05, xo - 0.01, yo + 0.01, zb + 0.05, k.zinc, 'xyYzZ');             // gutter
+  b.box(xcol - 0.05, ycol, za + 0.1, xcol + 0.05, ycol + 0.2, zb - 0.1, k.iron, 'xXy');
+  const nc = k.cols ?? 4;
+  for (let i = 0; i < nc; i++) {
+    const z = za + 0.45 + (zb - za - 0.9) * i / (nc - 1);
+    b.cyl(xcol, 0, ycol, z, 0.075, 0.05, 6, { ...k.iron, bot: 0.7 });
+    b.tube([[xcol, ycol - 0.55, z], [xcol, ycol, z + 0.55 * (i < nc - 1 ? 1 : -1)]], 0.02, 3, k.iron);            // strut
+    if (i < nc - 1 && i % 2 === 0) {
+      const zp = za + 0.45 + (zb - za - 0.9) * (i + 0.5) / (nc - 1), x = (xw + xo) / 2 + 0.3;
+      pendant(b, x, yo + (x - xo) * slope - 0.07, zp, 0.55, k.iron, { power: 3.2 });
+    }
+  }
+}
+
+/** Knee-high bollard light with an opal band under its cap (where the sun-path limit rules out lamp masts). */
+export function bollardLight(b, metal, o = {}) {
+  const H = o.h ?? 0.95, seg = b.low ? 6 : 8;
+  b.lathe(0, 0, [[0.1, 0], [0.1, 0.04], [0.07, 0.07], [0.07, H - 0.2]], seg, { ...metal, bot: 0.7 });
+  b.lathe(0, 0, [[0.064, H - 0.2], [0.064, H - 0.05]], seg, S(L.ATLAS, [1.0, 0.8, 0.52], { emis: 4.5, uv0: [0, 0], rough: 0.5 }));
+  b.lathe(0, 0, [[0.085, H - 0.05], [0.085, H - 0.02], [0.001, H]], seg, metal);
+  b.lamp(0, H - 0.12, 0, lampLight(o.power ?? 1.5), o.range ?? 5.5, { down: 0.5 });
+  b.sprite(0, H - 0.12, 0, 0.32, lampLight(0.1));
 }
 
 export { pendant };

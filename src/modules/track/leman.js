@@ -57,7 +57,8 @@ export async function createLeman(ctx) {
     const ls = xs.map((x) => x - st.trackX).sort((a, b) => a - b);
     // gantry legs: a portal where the lake side of the yard is free, else one mast in the widest gap between tracks
     let legs;
-    if (st.buildingSide < 0 && ls[ls.length - 1] > 1) legs = [off - 3.0, ls[ls.length - 1] + 2.48];
+    // (the town-side leg stands on platform 1: behind its safety line, 1.83 m from the edge)
+    if (st.buildingSide < 0 && ls[ls.length - 1] > 1) legs = [off - 3.45, ls[ls.length - 1] + 2.48];
     else {
       let g = 0;
       for (let i = 1; i < ls.length - 1; i++) if (ls[i + 1] - ls[i] > ls[g + 1] - ls[g]) g = i;

@@ -25,11 +25,12 @@ export const LAKE = {
   wetTop: 0.14,                     // the surface mesh hugs the shore up to this elevation (m)
   lap: { base: 0.012, amp: 0.045, T: 2.3 },   // the waterline wanders this much up the pebbles (m), every T seconds
   // water body (linear): single-scattering colour over deep water / over the shallows, extinction per metre
-  deep: [0.0060, 0.0450, 0.0580],
+  deep: [0.0075, 0.0540, 0.0680],
   shallow: [0.0170, 0.1120, 0.1010],
   harbour: [0.0110, 0.0460, 0.0400],
   shallowFalloff: 0.24,
   extinction: 0.27,
+  airHaze: { start: 1400, k: 0.00007 },   // = AIR_HAZE of terrain/leman/material.js
   ripple: { open: [0.40, 0.60], calm: [0.035, 0.34], slick: 0.34 },   // ripple strength = a + b * gust; inside a slick: x slick
 };
 

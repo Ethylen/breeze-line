@@ -4,6 +4,7 @@ import { makeRng } from '../../../core/noise.js';
 import { C } from '../kit.js';
 import { FS, LS } from './material.js';
 import { addBuilding } from './buildings.js';
+import { buildHillside, parkBlock } from './hillside.js';
 
 const CITY_WALLS = [0xe3d6ba, 0xd6c9ae, 0xcbc3b2, 0xe0cda2, 0xd5bfa6, 0xc6bfae, 0xe6dcc6, 0xd9c7b4, 0xbfc0b8, 0xdcc49c].map((h) => C(h));
 const HOUSE_WALLS = [0xece0c4, 0xe6d0ae, 0xe2c68a, 0xdad3c2, 0xdfc0a0, 0xe9e2d0, 0xd8c6a4, 0xcfd2c6, 0xe8cfa0].map((h) => C(h));
@@ -23,6 +24,8 @@ export function buildTowns(L, parts) {
   for (const lm of world.landmarks) if (!lm.onWater) keepOut.push({ x: lm.x, z: lm.z, r: lm.r + 3 });
   const p = world.poi;
   keepOut.push({ x: p.harbour.x - 12, z: p.harbour.z, r: 30 }, { x: p.horloge.x, z: p.horloge.z, r: 16 });
+  // the esplanade in front of Nyon castle: the white castle must be seen whole from the line
+  if (p.nyonCastle) keepOut.push({ x: p.nyonCastle.x - 36, z: p.nyonCastle.z - 2, r: 24 }, { x: p.nyonCastle.x - 62, z: p.nyonCastle.z - 4, r: 20 });
   for (const k of (L.keepOut || [])) keepOut.push(k);
 
   const railAt = (z) => track.pointAt(track.sAtZ(Math.max(world.track.zMin ?? -890, Math.min(world.track.zMax ?? 1890, z)))).y;
@@ -44,7 +47,7 @@ export function buildTowns(L, parts) {
       track.nearest(px, pz, nr);
       if (nr.found) {
         const lat = nr.side * nr.dist;                     // + = lake side
-        if (lat > -15.5 && lat < 11.5) return null;
+        if (lat > -15.5 && lat < (o.lake ?? 25)) return null;   // nothing large beside the line on the lake side
       }
       const h = world.height(px, pz);
       if (h < 1.2) return null;
@@ -73,11 +76,11 @@ export function buildTowns(L, parts) {
     const want = o.storeys;
     while (o.storeys >= minStoreys && o.yBase + o.storeys * o.storeyH + 0.35 + roofH > cap) o.storeys--;
     if (o.storeys < minStoreys) {
-      // under a height limit (the sun's path to the platforms, the view of the lake): a low building with a
-      // shallow tiled roof instead: workshops, sheds, the roofs below the station terrace
-      o.storeys = Math.min(want, 2); o.style = FS.HOUSE; o.bay = 2.9; o.roof = 'hip'; o.roofH = roofH = 1.7; o.hip = 0.6; o.eaves = 0.5; o.chimneys = Math.min(o.chimneys || 0, 1);
-      while (o.storeys >= 1 && o.yBase + o.storeys * o.storeyH + 0.35 + roofH > cap) o.storeys--;
-      if (o.storeys < 1) return false;
+      // under a height limit (the sun's path to the platforms, the view of the lake): a plain two-storey town house
+      // with a proper pitched roof if that fits, otherwise the plot stays open (a square, a garden)
+      if (o.d > 30 || o.w > 30) return false;
+      o.storeys = 2; o.roof = 'hip'; o.hip = 0.85; o.roofH = roofH = Math.min(o.w, o.d) * 0.3; o.eaves = 0.5; o.chimneys = Math.min(o.chimneys || 0, 1);
+      if (o.yBase + o.storeys * o.storeyH + 0.35 + roofH > cap) return false;
     }
     const top = addBuilding(b, o);
     list.push({ x: o.x, z: o.z, r: Math.hypot(o.w, o.d) / 2, top });
@@ -96,15 +99,28 @@ export function buildTowns(L, parts) {
       const BL = 56, BW = 34, ST = 11, dep = 11.5;                 // block length (along), width (across), street, building depth
       const c = Math.cos(yaw), s = Math.sin(yaw);
       const nA = Math.ceil((town.rx + town.rz) / (BW + ST)), nL = Math.ceil((town.rx + town.rz) / (BL + ST));
+      // streets are not ruled lines: the block lattice is bent by a slow displacement field and every block turns with it
+      const ph = index * 1.9;
+      const warpX = (lx, lz) => 24 * Math.sin(lz / 118 + ph) + 9 * Math.sin(lz / 47 + lx / 160 + 2 * ph);
+      const warpZ = (lx, lz) => 15 * Math.sin(lx / 97 + 1.3 + ph) + 6 * Math.sin(lx / 39 + lz / 140 + ph);
+      const hill = town.id === 'lausanne';                         // its lake side is the terraced slope (hillside.js)
       for (let ia = -nA; ia <= nA; ia++) for (let il = -nL; il <= nL; il++) {
         const jl = ((ia & 1) ? 0.5 : 0) * (BL + ST) * 0.6;
-        const lx = ia * (BW + ST) + (far ? 0 : 23), lz = il * (BL + ST) + jl;
+        const gx = ia * (BW + ST) + (far ? 0 : 23), gz = il * (BL + ST) + jl;
+        // (the blocks along the line keep their places: the cameras' flight paths were set against them)
+        const ux = town.x + gx * c + gz * s, uz = town.z - gx * s + gz * c;
+        const wk = far ? 1 : Math.min(1, Math.max(0, (Math.abs(ux - track.xAtZ(Math.max(-880, Math.min(1880, uz)))) - 55) / 150));
+        const lx = gx + wk * warpX(gx, gz), lz = gz + wk * warpZ(gx, gz);
+        const byaw = yaw + wk * Math.atan((warpX(gx, gz + 6) - warpX(gx, gz - 6)) / 12) * 0.9;
+        const bc = Math.cos(byaw), bs = Math.sin(byaw);
         const bx = town.x + lx * c + lz * s, bz = town.z - lx * s + lz * c;
+        const blk = (px, pz) => [bx + px * bc + pz * bs, bz - px * bs + pz * bc];      // block-local -> world
         const e = Math.hypot((bx - town.x) / (town.rx * 1.06), (bz - town.z) / (town.rz * 1.06));
         const r0 = rng(), r1 = rng(), r2 = rng(), r3 = rng();
         if (e > 1.08) continue;
         if (r0 < 0.07) continue;                                   // a square, a park
         const tx = track.xAtZ(Math.max(-880, Math.min(1880, bz)));
+        if (hill && bx > tx - 4) continue;
         const dTrack = Math.abs(bx - tx);
         const front = far ? world.shoreDist(bx, bz) < 75 : false;
         const detail = far ? front && !low : low ? (dTrack < 90 || (bx > tx && dTrack < 150)) : (dTrack < 170 || (bx > tx && dTrack < 300));
@@ -113,6 +129,7 @@ export function buildTowns(L, parts) {
         const baseSt = far ? 5 : 4 + (r2 < 0.55 ? 1 : 0) + (r2 < 0.12 ? 1 : 0) - (e > 0.8 ? 1 : 0);
         const mans = r3 < 0.72;
         const slate = SLATE[(rng() * SLATE.length) | 0], tile = TILE[(rng() * TILE.length) | 0];
+        let nBuilt = 0;
         // the two long rows
         for (const side of [-1, 1]) {
           const nSeg = detail ? 2 + (rng() < 0.5 ? 1 : 0) : 1;
@@ -120,35 +137,39 @@ export function buildTowns(L, parts) {
           for (let k = 0; k < nSeg; k++) {
             const len = k === nSeg - 1 ? BL / 2 - z0 : (BL / nSeg) * (0.8 + 0.4 * rng());
             const sl = z0 + len / 2; z0 += len;
-            const px = lx + side * (BW / 2 - dep / 2), pz = lz + sl;
-            const wx = town.x + px * c + pz * s, wz = town.z - px * s + pz * c;
-            const st = site(wx, wz, dep, len, yaw, t, { maxDrop: 7 });
+            const [wx, wz] = blk(side * (BW / 2 - dep / 2), sl);
+            const st = site(wx, wz, dep, len, byaw, t, { maxDrop: 7 });
             const wallC = CITY_WALLS[(rng() * CITY_WALLS.length) | 0], q = rng(), sd = rng() * 3999;
             if (!st) continue;
-            put(b, {
-              x: wx, z: wz, w: dep, d: len, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
+            if (put(b, {
+              x: wx, z: wz, w: dep, d: len, yaw: byaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
               storeys: baseSt + (q < 0.25 ? -1 : q > 0.85 ? 1 : 0), storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd,
               lit: far ? 0.1 : 0.08, roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4,
               chimneys: detail ? (low ? 1 : 2 + ((q * 10) | 0) % 2) : 0, rng,
-            }, t, rng, 2);
+            }, t, rng, 2)) nBuilt++;
+            // under the sun's path to the platforms nothing tall may stand: that plot is a strip of public garden
+            else if (st.cap < 1e6 && detail) parkBlock(L, b, wx, wz, dep + 5, len - 1.5, byaw, st.cap - 0.3, L.seed + 77 * ia + 13 * il + 5 * k + side, { list, fine: dTrack < 110, trees: 1 });
           }
         }
         // the two ends of the block
         if (detail || !low) for (const end of [-1, 1]) {
           const wEnd = BW - 2 * dep;
-          const px = lx, pz = lz + end * (BL / 2 - dep / 2);
-          const wx = town.x + px * c + pz * s, wz = town.z - px * s + pz * c;
-          const st = site(wx, wz, wEnd, dep, yaw, t, { maxDrop: 7 });
+          const [wx, wz] = blk(0, end * (BL / 2 - dep / 2));
+          const st = site(wx, wz, wEnd, dep, byaw, t, { maxDrop: 7 });
           const wallC = CITY_WALLS[(rng() * CITY_WALLS.length) | 0], sd = rng() * 3999;
           if (!st) continue;
           put(b, {
-            x: wx, z: wz, w: wEnd, d: dep, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
+            x: wx, z: wz, w: wEnd, d: dep, yaw: byaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
             storeys: baseSt, storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd, lit: 0.08,
             roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4, chimneys: detail ? 1 : 0, rng, skipWalls: 2 | 8,
           }, t, rng, 2);
         }
       }
+      if (hill) buildHillside(L, b, t, { site, list, keepOut, railAt, walls: HOUSE_WALLS, tiles: TILE, cityWalls: CITY_WALLS, slate: SLATE });
     } else if (kind === 'town') {
+      if (town.id === 'nyon' && p.nyonCastle) {                      // the castle esplanade towards the line
+        parkBlock(L, b, p.nyonCastle.x - 42, p.nyonCastle.z - 3, 30, 44, 0.15, Infinity, L.seed + 4242, { list, fine: true, trees: 1, maxDrop: 7 });
+      }
       // old town: terraces of narrow houses, 3-4 storeys, steep tiled roofs, ridge along the street
       const yaw = 0.12, c = Math.cos(yaw), s = Math.sin(yaw);
       const RL = 34, RW = 24;

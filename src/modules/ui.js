@@ -470,6 +470,7 @@ export async function create(ctx) {
     const chapters = world?.chapters || [], track = world?.track, ride = ctx.ride;
     if (chapters.length > 2 && track?.sAtZ && ride?.stateAt) {
       const probe = {}, departAt = CONFIG?.ride?.departAt ?? 3;
+      const cutTimes = (director()?.cuts || []).map((k) => k && k[0]).filter(Number.isFinite);
       const timeAtZ = (z) => {
         const sT = track.sAtZ(z);
         let a = departAt, b = arriveAt;
@@ -479,8 +480,12 @@ export async function create(ctx) {
       for (let i = 1; i < chapters.length - 1; i++) {
         const c = chapters[i];
         if (!c || !c.name || !Number.isFinite(c.z0)) continue;
-        const t0 = timeAtZ(c.z0) + 0.25;
-        places.push({ key: `place${i}`, t0, t1: t0 + 3.8, name: c.name, kicker: Number.isFinite(c.km) ? kmLabel(c.km) : '' });
+        // a title never straddles a cut of the edit: it comes up just after the nearest one and is gone before the next
+        let t0 = timeAtZ(c.z0) + 0.25;
+        for (const k of cutTimes) if (Math.abs(k - t0) < 1.5) t0 = k + 0.35;
+        let t1 = t0 + 3.8;
+        for (const k of cutTimes) if (k > t0 + 1 && k > t1 - 1.0 && k < t1 + 0.4) t1 = k - 0.3;
+        places.push({ key: `place${i}`, t0, t1, name: c.name, kicker: Number.isFinite(c.km) ? kmLabel(c.km) : '' });
       }
       for (let i = 0; i < places.length; i++) {
         const p = places[i], next = places[i + 1];

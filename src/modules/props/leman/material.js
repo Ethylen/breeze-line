@@ -8,7 +8,7 @@ import * as THREE from 'three';
 
 export const LS = {
   PAINT: 0, STUCCO: 1, PLANKS: 2, TILES: 3, STONE: 4, METAL: 5, GLASS: 6, CLOTH: 7, WINDOW: 8,
-  FACADE: 9, SLATE: 10, BRICK: 11, ASPHALT: 12, FLOWERS: 13, LAWN: 14,
+  FACADE: 9, SLATE: 10, BRICK: 11, ASPHALT: 12, FLOWERS: 13, LAWN: 14, LEAF: 15,
 };
 // facade styles (aFx.w)
 export const FS = { CITY: 0, HOUSE: 1, MANSARD: 2, GOTHIC: 3, CASTLE: 4, SHIP: 5 };
@@ -249,9 +249,21 @@ void lmSurface(float id, vec4 fx, vec2 uv, vec2 wuv, float lod, inout vec3 alb, 
     float petals = 0.55 + 0.9 * blNoise(wuv * 28.0) * near + 0.3 * lod;
     alb = mix(vec3(0.05, 0.12, 0.03), fl * petals, 0.62 + 0.3 * n2 + 0.08 * hh);
     hgt = n3 * 0.02 * near;
-  } else {                                          // lawn
-    alb *= 0.75 + 0.3 * n1 + 0.3 * (n3 - 0.5) * near;
-    hgt = n3 * 0.01 * near;
+  } else if (id < 14.5) {                           // lawn: mown, with worn and lusher patches, clover, a few daisies
+    float m1 = blNoise(wuv * 0.21 + 3.0), m2 = blNoise(wuv * 0.07 - 9.0);
+    alb *= 0.62 + 0.3 * n1 + 0.36 * m1 + 0.3 * (n3 - 0.5) * near;
+    alb = mix(alb, alb * vec3(1.35, 1.2, 0.75), smoothstep(0.5, 0.85, m2) * 0.55);              // drier, yellower
+    alb = mix(alb, alb * vec3(0.7, 0.9, 0.75), smoothstep(0.55, 0.8, blNoise(wuv * 0.5 + 21.0)) * 0.5);   // clover, moss
+    alb += vec3(0.22, 0.22, 0.18) * step(0.992, blHash12(floor(wuv * 14.0))) * near * near * step(0.5, m1);
+    hgt = (n3 * 0.02 + n2 * 0.015) * near;
+  } else {                                          // foliage masses (hedges, shrubs, tree crowns): leafy clumps
+    vec3 q3 = vLPos * 1.9;
+    float l1 = blNoise3(q3), l2 = blNoise3(q3 * 3.1 + l1 * 1.7), l3 = blNoise3(q3 * 9.0);
+    float clump = l1 * 0.6 + l2 * 0.4;
+    alb *= 0.38 + 1.25 * clump * clump + 0.35 * (l3 - 0.5) * near;
+    alb = mix(alb, alb * vec3(1.3, 1.22, 0.7), smoothstep(0.55, 0.85, l2) * 0.5);                // sunlit tips
+    hgt = clump * 0.45 + l3 * 0.05 * near;
+    rough = 0.9;
   }
 }
 `;
@@ -309,8 +321,10 @@ export function makeLemanMaterial(ctx) {
 // ---------------------------------------------------------------------------------------------------
 // Fast primitives that write straight into a kit Builder (explicit uv, flat normal)
 // ---------------------------------------------------------------------------------------------------
+const FALLBACK_COL = [0.5, 0.47, 0.42], FALLBACK_FX = [0, 0.9, 1, 0];
 /** fx = [emis|seed, rough, surf, metal|style] */
 export function quad(b, p0, p1, p2, p3, u0, u1, u2, u3, col, fx) {
+  if (!col) col = FALLBACK_COL; if (!fx) fx = FALLBACK_FX;       // a missing colour must never abort a whole landmark
   const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
   const bx = p3[0] - p0[0], by = p3[1] - p0[1], bz = p3[2] - p0[2];
   let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
@@ -324,6 +338,7 @@ export function quad(b, p0, p1, p2, p3, u0, u1, u2, u3, col, fx) {
   b.count += 4; b.parts++;
 }
 export function tri(b, p0, p1, p2, u0, u1, u2, col, fx) {
+  if (!col) col = FALLBACK_COL; if (!fx) fx = FALLBACK_FX;
   const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
   const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
   let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;

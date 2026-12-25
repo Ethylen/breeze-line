@@ -88,6 +88,8 @@ export class Builder {
   // ---- low level ------------------------------------------------------------------------------
   /** Append a vertex; returns its index in the bucket. tintMul scales the style tint (baked AO / grime). */
   vert(b, st, x, y, z, nx, ny, nz, u, v, tintMul = 1) {
+    // Léman atlas: plain-coloured atlas-layer solids (bulbs, lamp panes) must sample the blank texel, not the signs
+    if (this._plain && st.layer < 0) { u = this.atlasBlank[0]; v = this.atlasBlank[1]; }
     _v.set(x, y, z).applyMatrix4(this.m);
     _n.set(nx, ny, nz).applyMatrix3(this.nm).normalize();
     b.pos.push(_v.x, _v.y, _v.z);
@@ -147,6 +149,7 @@ export class Builder {
 
   /** Planar UVs (metres / tile size) for a polygon with the given face normal, in the local frame. */
   _planar(pts, nx, ny, nz, st) {
+    if (this.atlasBlank && st.layer < 0) return pts.map(() => this.atlasBlank);
     const ts = st.ts || TILE[st.layer] || 1;
     const o = this._uvOff(st);
     const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
@@ -196,6 +199,7 @@ export class Builder {
 
   /** Horizontal rectangle facing up, tessellated to roughly `cell` metres. */
   floor(x0, z0, x1, z1, y, st, cell = 1.25) {
+    if (this.floorScale) cell *= this.floorScale;          // coarser floors (set by the Léman layouts on the low tier)
     const nu = Math.max(1, Math.round(Math.abs(x1 - x0) / cell)), nv = Math.max(1, Math.round(Math.abs(z1 - z0) / cell));
     this.patch([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], nu, nv, st);
   }
@@ -227,6 +231,7 @@ export class Builder {
    * opts.smooth = false gives hard edges between profile segments.
    */
   lathe(cx, cz, profile, seg, st, opts = {}) {
+    if (this.atlasBlank && !this._plain) { this._plain = true; try { this.lathe(cx, cz, profile, seg, st, opts); } finally { this._plain = false; } return; }
     const b = this.bucket(st.b || 'main');
     const ts = st.ts || TILE[st.layer] || 1;
     const o = this._uvOff(st);
@@ -284,6 +289,7 @@ export class Builder {
 
   /** Horizontal disc (dir = +1 facing up, -1 facing down). uvRect maps an atlas rect onto it. */
   disc(cx, y, cz, r, seg, st, dir = 1, uvRect = null) {
+    if (this.atlasBlank && !uvRect && !this._plain) { this._plain = true; try { this.disc(cx, y, cz, r, seg, st, dir, uvRect); } finally { this._plain = false; } return; }
     const b = this.bucket(st.b || 'main');
     const ts = st.ts || TILE[st.layer] || 1;
     const o = this._uvOff(st);
@@ -308,6 +314,7 @@ export class Builder {
    * lamp arms, bicycle frames. radius may be an array (one per path point).
    */
   tube(path, radius, seg, st, caps = false) {
+    if (this.atlasBlank && !this._plain) { this._plain = true; try { this.tube(path, radius, seg, st, caps); } finally { this._plain = false; } return; }
     const b = this.bucket(st.b || 'main');
     const ts = st.ts || TILE[st.layer] || 1;
     const o = this._uvOff(st);
@@ -354,6 +361,7 @@ export class Builder {
    * normals) from z0 to z1. opts: closed (default true), caps ('zZ'), smooth (averaged normals).
    */
   extrude(profile, z0, z1, st, opts = {}) {
+    if (this.atlasBlank && !this._plain) { this._plain = true; try { this.extrude(profile, z0, z1, st, opts); } finally { this._plain = false; } return; }
     const b = this.bucket(st.b || 'main');
     const ts = st.ts || TILE[st.layer] || 1;
     const o = this._uvOff(st);

@@ -288,6 +288,10 @@ html[data-route="leman"] .bl-r-coast, html:not([data-route="leman"]) .bl-r-leman
   .bl-dest { margin-bottom: 8px; }
   .bl-end .bl-end-dest { display: none; }
   .bl-end .bl-dest-opt { min-height: 44px; padding-top: 2px; padding-bottom: 8px; }
+  /* the end card holds a name, a line, a button, the picker and the cameras: on a phone held sideways the line goes */
+  .bl-end .bl-sub { display: none; }
+  .bl-end .bl-stage-foot > * { flex-shrink: 0; }
+  .bl-end .bl-dest { margin-top: 12px; }
   .bl-scrim--bottom { height: 170px; }
   .bl-caption { bottom: calc(var(--bl-pad-b) + 100px); }
   .bl-resume span:first-child { width: 56px; height: 56px; }

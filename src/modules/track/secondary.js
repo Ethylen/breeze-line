@@ -126,6 +126,8 @@ export function makeSecondary(env, cfg) {
     // seen from closer than a few metres
     const full = prof;
     prof = full.filter((p) => !(Math.abs(Math.abs(p[0]) - 0.022) < 1e-4 || (Math.abs(Math.abs(p[0]) - 0.075) < 1e-4 && p[1] < -0.165)));
+    // phones: head and a plain slanted side down to the foot edge (no web, no head corner facet)
+    if (level === 0) prof = prof.filter((p) => !(Math.abs(p[0]) < 0.0105 && p[1] < -0.04) && Math.abs(Math.abs(p[0]) - 0.031) > 1e-4);
     const frames = [];
     for (let i = 0; i < stations.length; i++) {
       const s = stations[i];

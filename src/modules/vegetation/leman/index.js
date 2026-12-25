@@ -4,41 +4,21 @@
 //   vineyard.js    the vine rows (instanced row segments, 3 levels of detail)
 //   trees.js       broadleaf, Lombardy poplar, fir, willow, fruit and plane trees, hedges (cards + wood mesh)
 //   atlas.js       the Léman foliage atlas
-// and from the shared machinery: the ground-cover rings (meadow grass, verge grass, reeds, wildflowers; green
-// palette), the wood mesh (two more bark kinds) and the far-tree impostors (broadleaf, poplar, fir, hedge).
+//   meadow.js      the ground cover: three camera-following rings of fine grass cards (turf, verge grass, reeds, flowers)
+// and from the shared machinery: the wood mesh (two more bark kinds) and the far-tree impostors (broadleaf, poplar,
+// fir, hedge).
 //
-// Cost: 4 rings + vines 3 + canopy + wood + far trees = 10 draw calls (+2 in the shadow pass).
+// Cost: 3 rings + vines 3 + canopy + wood + far trees = 9 draw calls (+2 in the shadow pass).
 import { createShading } from '../shading.js';
-import { makeGrassAtlas } from '../atlas.js';
 import { createWoodBuilder, createWoodMesh } from '../woody.js';
 import { createForest } from '../forest.js';
-import { createGroundCover } from '../groundcover.js';
 import { createLemanPlacement } from './placement.js';
 import { makeLemanFoliageAtlas } from './atlas.js';
 import { createLemanTrees } from './trees.js';
 import { createVineyard } from './vineyard.js';
+import { createLemanMeadow } from './meadow.js';
 
 // ---- GLSL variants ---------------------------------------------------------------------------------------------
-// Ground cover: type 0 is rough verge / lakeshore grass here (not marram), everything is greener than on the
-// dry coast: early summer, hay not yet cut, the low sun turning the seed heads gold.
-const LEMAN_PALETTE = /* glsl */`// palette (linear albedo): x = type; "dry" 0 green .. 1 straw
-vec3 coverTint(float type, float dry) {
-  if (type < 0.5) return mix(vec3(0.062, 0.118, 0.034), vec3(0.230, 0.215, 0.095), dry * dry);        // rough grass: deep green, bleached tips
-  if (type < 1.5 || type > 2.5) return mix(vec3(0.060, 0.125, 0.028), vec3(0.200, 0.200, 0.070), dry);   // meadow: lush green to hay
-  return mix(vec3(0.060, 0.125, 0.034), vec3(0.220, 0.215, 0.090), dry * 0.5);                     // reeds
-}
-vec3 coverAccent(float type, vec2 root, float rnd) {
-  if (type < 0.5) return vec3(0.38, 0.33, 0.17);                 // seed heads
-  if (type < 1.5) return vec3(0.36, 0.31, 0.15);                 // grass seed tips
-  if (type < 2.5) return vec3(0.150, 0.108, 0.082);              // reed plumes, dull purplish brown
-  float k = fract(blNoise(root * 0.06 + 40.0) * 3.0 + rnd * 0.35); // flowers: buttercup, ox-eye daisy, poppy, meadow sage
-  return k < 0.36 ? vec3(0.50, 0.40, 0.04) : k < 0.62 ? vec3(0.52, 0.51, 0.45) : k < 0.78 ? vec3(0.44, 0.045, 0.03) : vec3(0.20, 0.15, 0.42);
-}
-float coverDryness(float type, vec2 root, float rnd) {
-  return clamp(-0.12 + 0.45 * blNoise(root * 0.09 + 13.0) + 0.45 * blNoise(root * 0.021 + 5.0) + (rnd - 0.5) * 0.45, 0.0, 1.0);
-}
-`;
-
 // Bark: 4 = grey-brown furrowed bark (lime, walnut, poplar, willow; dark and scaly for firs when rnd is low),
 //       5 = plane tree (flaking camouflage patches)
 const LEMAN_BARK = /* glsl */` else if (kind > 3.5 && kind < 4.5) {
@@ -63,7 +43,7 @@ const LEMAN_SPECIES = {
   crown: /* glsl */`  float cy = kind < 0.5 ? 0.58 : kind < 1.5 ? 0.5 : kind < 2.5 ? 0.4 : 0.25;
   vec2 q = vec2(vCard.x * (kind > 0.5 && kind < 1.5 ? 3.0 : kind > 1.5 && kind < 2.5 ? 1.5 : 1.0), (vCard.y - cy) * (kind < 0.5 ? 1.7 : kind < 2.5 ? 1.2 : 2.4));
 `,
-  green: /* glsl */`  vec3 green = kind < 0.5 ? vec3(0.046, 0.076, 0.024) : kind < 1.5 ? vec3(0.052, 0.086, 0.028) : kind < 2.5 ? vec3(0.020, 0.039, 0.022) : vec3(0.044, 0.068, 0.026);
+  green: /* glsl */`  vec3 green = kind < 0.5 ? vec3(0.062, 0.104, 0.034) : kind < 1.5 ? vec3(0.068, 0.114, 0.038) : kind < 2.5 ? vec3(0.028, 0.055, 0.032) : vec3(0.060, 0.094, 0.036);
 `,
 };
 
@@ -80,8 +60,8 @@ export async function createLeman(ctx) {
   const tA = performance.now();
   const mask = placement.buildMask();
   const tB = performance.now();
-  const grassAtlas = makeGrassAtlas(quality.textureSize >= 1024 ? 512 : 256, CONFIG.seed ^ 0x77a1);
-  const cover = createGroundCover(ctx, shading, mask, grassAtlas, LEMAN_PALETTE);
+  // the meadow: dense fine cards following the terrain's field patchwork (meadow.js)
+  const cover = createLemanMeadow(ctx, shading, mask);
   meshes.push(...cover.meshes);
   for (const r of cover.rings) { stats.drawCalls++; stats.triangles += r.triangles; }
   const tMask = performance.now();

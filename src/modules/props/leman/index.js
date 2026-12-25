@@ -2,7 +2,7 @@
 // Publishes ctx.shared.props = { group, lighthouse: null, landmarks [{ id, name, x, y, z, r, top, topY, yaw, onWater }],
 //   buildings [{ x, z, r, top }] (footprints, absolute top y), steamer { x, z, speed, group } (z is live), jet { mesh, x, z, height } }.
 import * as THREE from 'three';
-import { Builder, GlowBuilder, makeSurfaceMaterial, makeGlowMaterial } from '../kit.js';
+import { Builder, GlowBuilder, makeSurfaceMaterial, makeGlowMaterial, DYN_MAX } from '../kit.js';
 import { makeLemanMaterial } from './material.js';
 import { buildTowns } from './towns.js';
 
@@ -14,6 +14,9 @@ export async function createLeman(ctx) {
   const L = {
     ctx, group, seed: CONFIG.seed + 177, updaters: [], glow: new GlowBuilder(), cloth: new Builder({ wind: true }),
     beamAngle: { value: 0 }, keepOut: [],
+    // things that float: parts that follow one of DYN_MAX rigid matrices (see lake.js floater / floatUpdater)
+    boats: new Builder({ dyn: true }), boatCloth: new Builder({ wind: true, dyn: true }), floaters: [], dynMax: DYN_MAX,
+    dyn: { value: Array.from({ length: DYN_MAX }, () => new THREE.Matrix4()) },
     solid(name) { let b = solids.get(name); if (!b) { b = new Builder(); b.name = name; solids.set(name, b); } return b; },
     mat: makeLemanMaterial(ctx), clothMat: makeSurfaceMaterial(ctx, { cloth: true }),
   };
@@ -38,6 +41,16 @@ export async function createLeman(ctx) {
   if (L.cloth.count) {
     const mesh = new THREE.Mesh(L.cloth.build(), L.clothMat);
     mesh.name = 'props-cloth';
+    group.add(mesh);
+  }
+  if (L.boats.count) {
+    const mesh = new THREE.Mesh(L.boats.build(), makeSurfaceMaterial(ctx, { dyn: true, dynUniform: L.dyn }));
+    mesh.name = 'props-boats'; mesh.frustumCulled = false;
+    group.add(mesh);
+  }
+  if (L.boatCloth.count) {
+    const mesh = new THREE.Mesh(L.boatCloth.build(), makeSurfaceMaterial(ctx, { cloth: true, dyn: true, dynUniform: L.dyn }));
+    mesh.name = 'props-boat-sails'; mesh.frustumCulled = false;
     group.add(mesh);
   }
   if (L.glow.count) {

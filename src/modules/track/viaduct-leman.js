@@ -150,6 +150,22 @@ export function buildLemanViaduct(ctx, tex, opts) {
       }
     }
   }
+  // corbel table under the string course and a projecting keystone on every arch (left out on phones)
+  if (level >= 1) for (const side of [-1, 1]) {
+    const E = edge(side), f = (side > 0 ? 'L' : 'l') + 'sSy';
+    const lA = side > 0 ? E : E - 0.085, lB = side > 0 ? E + 0.085 : E;
+    const n = Math.round((V.b - V.a - 2.4) / 0.72), d = (V.b - V.a - 2.4) / n;
+    for (let i = 0; i <= n; i++) {
+      const sc = V.a + 1.2 + i * d;
+      if (V.piers.some((p) => Math.abs(p - sc) < 0.85) || Math.abs(sc - (V.sA - 0.95)) < 1.1 || Math.abs(sc - (V.sB + 0.95)) < 1.1) continue;   // pilasters
+      box(sc - 0.11, sc + 0.11, lA, lB, -0.77, -0.56, f, KIND.dressed, baseY(sc, side));
+    }
+    const kA = side > 0 ? E : E - 0.1, kB = side > 0 ? E + 0.1 : E;
+    for (const sp of V.spans) {
+      const sc = (sp[0] + sp[1]) / 2;
+      box(sc - 0.2, sc + 0.2, kA, kB, V.crownY - 0.06, V.crownY + V.ring + 0.12, (side > 0 ? 'L' : 'l') + 'sSyY', KIND.dressed, baseY(sc, side));
+    }
+  }
   // arch soffits (the stone courses run across the bridge)
   const LA = V.lo - 0.04, LB = V.hi + 0.04;
   for (const sp of V.spans) {
@@ -172,6 +188,9 @@ export function buildLemanViaduct(ctx, tex, opts) {
     for (const side of [-1, 1]) {
       const E = edge(side), l0 = side > 0 ? E : E - 0.16, l1 = side > 0 ? E + 0.16 : E;
       box(sc - w / 2, sc + w / 2, l0, l1, y0, PAR_Y + 0.001, (side > 0 ? 'L' : 'l') + 'sSY', KIND.wall, baseY(sc, side));
+      // the string course returns around the pilaster
+      const m0 = side > 0 ? E : E - 0.28, m1 = side > 0 ? E + 0.28 : E;
+      box(sc - w / 2 - 0.12, sc + w / 2 + 0.12, m0, m1, -0.56, -0.32, (side > 0 ? 'L' : 'l') + 'sSyY', KIND.dressed, baseY(sc, side));
     }
   };
   for (const pc of V.piers) {

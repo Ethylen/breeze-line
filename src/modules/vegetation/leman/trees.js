@@ -62,7 +62,7 @@ void main() {
   float ao = vAo * mix(0.42, 1.0, tx.b);
   float shadow = mix(0.3, 1.0, getShadowMask());
   // deciduous leaves are thin: strong transmission when the low sun stands behind the crown
-  vec3 col = alb * (vegAmbient(N) * ao + vegSun(N, V, 0.62 * (1.0 - tx.g), 0.42) * shadow * mix(0.5, 1.0, ao));
+  vec3 col = alb * (vegAmbient(N) * ao * 1.9 + vegSun(N, V, 0.62 * (1.0 - tx.g), 0.42) * shadow * mix(0.5, 1.0, ao));
   gl_FragColor = vec4(col, a);
   ${fragEnd}
 }`;
@@ -201,14 +201,15 @@ export function createLemanTrees(ctx, shading, layout, wood, atlas) {
     }
     if (kind === KIND.WILLOW) {
       // the curtain: long shoots hanging from the rim of the dome almost to the ground
-      const nC = near ? 16 : 10, a0 = rng() * TAU;
+      const nC = near ? 13 : 9, a0 = rng() * TAU;
       const wt = tintOf(KIND.WILLOW, Math.min(1, p.tint + 0.3));
       for (let i = 0; i < nC; i++) {
         // a ragged skirt: strands of different length at different depths, never a lampshade
-        const a = a0 + i * TAU / nC + (rng() - 0.5) * 0.5, rr = R * (0.5 + 0.46 * rng());
-        const top = cy + crownRy * (0.05 + 0.4 * rng()), bot = p.y + 0.8 + rng() * (top - p.y - 0.8) * (i % 3 === 0 ? 0.75 : 0.4);
+        const a = a0 + i * TAU / nC + (rng() - 0.5) * 0.5, rr = R * (0.38 + 0.44 * rng());
+        // (hung well inside the dome's rim, ending at very different heights: a mound with a torn hem, not a drum)
+        const top = cy + crownRy * (-0.15 + 0.45 * rng()), bot = p.y + 0.9 + (top - p.y - 0.9) * (i % 3 === 0 ? 0.08 + 0.3 * rng() : 0.35 + 0.5 * rng());
         const c = [cx + Math.cos(a) * rr, (top + bot) / 2, cz + Math.sin(a) * rr];
-        card(c, [Math.cos(a) + (rng() - 0.5) * 0.5, 0, Math.sin(a) + (rng() - 0.5) * 0.5], R * (0.3 + 0.16 * rng()), (top - bot) / 2, 6 + (rng() < 0.5 ? 0 : 1), (x, y, z) => {
+        card(c, [Math.cos(a) + (rng() - 0.5) * 0.5, 0, Math.sin(a) + (rng() - 0.5) * 0.5], R * (0.22 + 0.14 * rng()), (top - bot) / 2, 6 + (rng() < 0.5 ? 0 : 1), (x, y, z) => {
           shade(x, y, z);
           const t = Math.max(0, (top - y) / (top - bot));
           sv.w += 0.25 * t * t; sv.ao = lerp(1.0, 0.72, t);

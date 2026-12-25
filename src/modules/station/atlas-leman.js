@@ -233,19 +233,65 @@ function ticketFront(g, w, h, rng) {
 
 /** The glass hall seen from outside at dusk: warm light, a steel roof truss, kiosks and people as soft shapes. */
 function hall(g, w, h, rng) {
+  for (let i = 0; i < 18; i++) rng();                                            // (keeps the shared sequence of the atlas)
+  const r = makeRng(2291);
+  // warm lit concourse: ceiling, back wall with arched openings, stone floor
   const grd = g.createLinearGradient(0, 0, 0, h);
-  grd.addColorStop(0, '#f2c27a'); grd.addColorStop(0.45, '#ffe2a6'); grd.addColorStop(0.75, '#e9a95c'); grd.addColorStop(1, '#7c4a22');
+  grd.addColorStop(0, '#c99a5c'); grd.addColorStop(0.2, '#f6d79a'); grd.addColorStop(0.62, '#f0c383'); grd.addColorStop(0.8, '#c98f52'); grd.addColorStop(1, '#6f4424');
   g.fillStyle = grd; g.fillRect(0, 0, w, h);
-  g.strokeStyle = 'rgba(70,46,30,0.55)'; g.lineWidth = 3;                        // roof truss
-  for (let i = -1; i < 6; i++) { g.beginPath(); g.moveTo(w * i * 0.2, h * 0.02); g.lineTo(w * (i * 0.2 + 0.1), h * 0.16); g.lineTo(w * (i + 1) * 0.2, h * 0.02); g.stroke(); }
-  g.fillStyle = 'rgba(70,46,30,0.6)'; g.fillRect(0, h * 0.16, w, 3);
-  for (let i = 0; i < 5; i++) { g.fillStyle = '#fffbe6'; g.beginPath(); g.ellipse(w * (0.12 + i * 0.19), h * 0.25, w * 0.035, h * 0.022, 0, 0, 7); g.fill(); }
-  g.fillStyle = 'rgba(96,58,30,0.6)'; g.fillRect(w * 0.06, h * 0.5, w * 0.26, h * 0.3); g.fillRect(w * 0.6, h * 0.46, w * 0.34, h * 0.34);
-  g.fillStyle = 'rgba(255,236,190,0.75)'; g.fillRect(w * 0.08, h * 0.53, w * 0.22, h * 0.1); g.fillRect(w * 0.62, h * 0.5, w * 0.3, h * 0.12);
-  g.fillStyle = 'rgba(39,48,111,0.8)'; g.fillRect(w * 0.38, h * 0.36, w * 0.16, h * 0.09);
-  g.fillStyle = 'rgba(40,22,14,0.62)';
-  for (let i = 0; i < 9; i++) { const x = w * (0.05 + rng() * 0.9), s = h * (0.11 + rng() * 0.05); g.beginPath(); g.ellipse(x, h * 0.86 - s * 0.9, s * 0.2, s * 0.2, 0, 0, 7); g.fill(); g.fillRect(x - s * 0.24, h * 0.86 - s * 0.7, s * 0.48, s * 1.1); }
-  g.fillStyle = 'rgba(60,34,16,0.5)'; g.fillRect(0, h * 0.86, w, h * 0.14);
+  const floorY = h * 0.8;
+  g.strokeStyle = 'rgba(80,52,32,0.45)'; g.lineWidth = 2.5;                        // roof trusses
+  for (let i = -1; i < 6; i++) { g.beginPath(); g.moveTo(w * i * 0.2, h * 0.02); g.lineTo(w * (i * 0.2 + 0.1), h * 0.13); g.lineTo(w * (i + 1) * 0.2, h * 0.02); g.stroke(); }
+  g.fillStyle = 'rgba(80,52,32,0.5)'; g.fillRect(0, h * 0.13, w, 2.5);
+  // far wall: tall arched windows to the square, dusk blue behind them
+  for (let i = 0; i < 7; i++) {
+    const x = w * (0.04 + i * 0.14), ww = w * 0.075, top = h * 0.3, bot = h * 0.66;
+    g.fillStyle = 'rgba(104,112,150,0.55)';
+    g.beginPath(); g.moveTo(x, bot); g.lineTo(x, top + ww / 2); g.arc(x + ww / 2, top + ww / 2, ww / 2, Math.PI, 0); g.lineTo(x + ww, bot); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(120,84,48,0.6)'; g.lineWidth = 1.2; g.stroke();
+    g.beginPath(); g.moveTo(x + ww / 2, top); g.lineTo(x + ww / 2, bot); g.moveTo(x, (top + bot) / 2); g.lineTo(x + ww, (top + bot) / 2); g.stroke();
+  }
+  // kiosk with a lit front, ticket counters, the departure board
+  g.fillStyle = 'rgba(92,56,30,0.7)'; g.fillRect(w * 0.05, h * 0.5, w * 0.2, h * 0.3); g.fillRect(w * 0.66, h * 0.48, w * 0.3, h * 0.32);
+  g.fillStyle = 'rgba(255,240,200,0.85)'; g.fillRect(w * 0.065, h * 0.545, w * 0.17, h * 0.11); g.fillRect(w * 0.675, h * 0.52, w * 0.28, h * 0.1);
+  g.fillStyle = 'rgba(190,60,50,0.75)'; g.fillRect(w * 0.05, h * 0.5, w * 0.2, h * 0.03);
+  g.fillStyle = 'rgba(24,28,60,0.9)'; g.fillRect(w * 0.37, h * 0.3, w * 0.2, h * 0.13);
+  g.fillStyle = 'rgba(255,190,70,0.85)';
+  for (let i = 0; i < 5; i++) { g.fillRect(w * 0.38, h * (0.315 + i * 0.022), w * (0.07 + r() * 0.05), 1.3); g.fillRect(w * 0.52, h * (0.315 + i * 0.022), w * 0.03, 1.3); }
+  // pendant lamps with their glow
+  for (let i = 0; i < 6; i++) {
+    const x = w * (0.08 + i * 0.168), y = h * 0.22;
+    const gl = g.createRadialGradient(x, y, 0, x, y, w * 0.07);
+    gl.addColorStop(0, 'rgba(255,250,225,1)'); gl.addColorStop(0.25, 'rgba(255,236,180,0.6)'); gl.addColorStop(1, 'rgba(255,230,170,0)');
+    g.fillStyle = gl; g.fillRect(x - w * 0.07, y - w * 0.07, w * 0.14, w * 0.14);
+    g.strokeStyle = 'rgba(70,46,30,0.5)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x, h * 0.13); g.lineTo(x, y - 3); g.stroke();
+  }
+  // polished floor with the lamps mirrored in it
+  const fl = g.createLinearGradient(0, floorY, 0, h);
+  fl.addColorStop(0, 'rgba(150,104,62,0.9)'); fl.addColorStop(0.3, 'rgba(196,150,96,0.8)'); fl.addColorStop(1, 'rgba(90,56,30,0.95)');
+  g.fillStyle = fl; g.fillRect(0, floorY, w, h - floorY);
+  // travellers: soft silhouettes at three depths (the far ones smaller, paler and higher up the floor)
+  const person = (x, foot, H, a) => {
+    const lean = (r() - 0.5) * 0.04 * H, stride = (r() < 0.6 ? 0.05 + r() * 0.07 : 0.02) * H, sh = (0.115 + r() * 0.03) * H;
+    g.fillStyle = `rgba(${44 + (r() * 30 | 0)},${28 + (r() * 16 | 0)},${22 + (r() * 22 | 0)},${a})`;
+    g.beginPath(); g.ellipse(x + lean, foot - H * 0.93, H * 0.058, H * 0.07, 0, 0, 7); g.fill();                   // head
+    g.beginPath();                                                                                             // coat
+    g.moveTo(x + lean - H * 0.03, foot - H * 0.86); g.quadraticCurveTo(x - sh, foot - H * 0.84, x - sh * 1.05, foot - H * 0.7);
+    g.lineTo(x - sh * 0.95, foot - H * 0.46); g.lineTo(x + sh * 0.95, foot - H * 0.46); g.lineTo(x + sh * 1.05, foot - H * 0.7);
+    g.quadraticCurveTo(x + sh, foot - H * 0.84, x + lean + H * 0.03, foot - H * 0.86); g.closePath(); g.fill();
+    for (const d of [-1, 1]) {                                                                                 // legs
+      g.beginPath(); g.moveTo(x + d * sh * 0.85, foot - H * 0.47); g.lineTo(x + d * sh * 0.1, foot - H * 0.47);
+      g.lineTo(x + d * (stride + H * 0.012), foot); g.lineTo(x + d * (stride + H * 0.062), foot); g.closePath(); g.fill();
+    }
+    if (r() < 0.45) g.fillRect(x + (r() < 0.5 ? -1 : 1) * sh * 1.5 - H * 0.07, foot - H * 0.3, H * 0.14, H * 0.3);   // suitcase
+    g.fillStyle = `rgba(40,24,14,${a * 0.28})`; g.beginPath(); g.ellipse(x, foot + H * 0.02, H * 0.2, H * 0.03, 0, 0, 7); g.fill();
+  };
+  g.save();
+  try { g.filter = 'blur(0.6px)'; } catch (e) { /* no canvas filters */ }
+  for (let i = 0; i < 9; i++) person(w * (0.04 + r() * 0.92), floorY + h * 0.012, h * (0.105 + r() * 0.02), 0.42);
+  for (let i = 0; i < 7; i++) person(w * (0.03 + (i + r() * 0.8) * 0.135), floorY + h * 0.07, h * (0.165 + r() * 0.025), 0.62);
+  for (let i = 0; i < 5; i++) person(w * (0.06 + (i + r() * 0.7) * 0.19), floorY + h * 0.17, h * (0.235 + r() * 0.03), 0.8);
+  g.restore();
 }
 
 /** Mixed summer flowers of the station planters (rose, cream, yellow, mauve: the colours of train-study). */

@@ -262,7 +262,7 @@ function buildSteamer(L, shared) {
     vertexShader: /* glsl */`
       varying vec2 vP; varying vec3 vWorldPos;
       void main() {
-        vec3 p = vec3(position.x * 52.0, 0.0, -position.y * 250.0 - 85.0);     // x across, z from +40 (bow) to -210
+        vec3 p = vec3(position.x * 90.0, 0.0, -position.y * 460.0 - 190.0);    // x across, z from +40 (bow) to -420
         vP = p.xz;
         vec4 wp = modelMatrix * vec4(p, 1.0);
         vWorldPos = wp.xyz;
@@ -277,20 +277,22 @@ function buildSteamer(L, shared) {
         float aft = max(0.0, 2.5 - z);                                   // metres behind the paddle shaft
         // paddle wash: two churned bands that spread and merge into the stern wake
         float cx = mix(6.0, 2.5, smoothstep(0.0, 60.0, aft));
-        float wdt = 2.2 + aft * 0.045;
+        float wdt = 2.6 + aft * 0.05;
         float band = exp(-pow((x - cx) / wdt, 2.0)) * smoothstep(-1.0, 4.0, aft);
-        float fade = exp(-aft / 70.0) * (1.0 + 1.5 * exp(-aft / 9.0));
+        float fade = (0.25 + 0.75 * exp(-aft / 90.0)) * smoothstep(400.0, 250.0, aft) * (1.0 + 1.5 * exp(-aft / 9.0));
         // bow wave: a thin V from the stem
         float bz = 38.0 - z;
         float vx = 0.9 + bz * 0.30;
-        float bowV = exp(-pow((x - vx) / (0.5 + bz * 0.012), 2.0)) * smoothstep(0.0, 2.0, bz) * exp(-bz / 60.0) * step(4.6, x + step(40.0, bz) * 10.0);
+        float bowV = exp(-pow((x - vx) / (0.6 + bz * 0.02), 2.0)) * smoothstep(0.0, 2.0, bz) * exp(-bz / 75.0) * step(4.6, x + step(40.0, bz) * 10.0);
+        // the flattened, lighter water of the track astern, between the diverging waves
+        float slick = smoothstep(vx, vx * 0.6, x) * smoothstep(30.0, 60.0, aft) * smoothstep(410.0, 200.0, aft) * 0.22;
         vec2 q = vec2(vP.x, z + uTime * 2.2);
         float n = blFbm(q * 0.35) * 0.65 + blNoise(q * 1.7) * 0.35;
         float foam = band * fade * smoothstep(0.25, 0.75, n + band * fade * 0.5) + bowV * 0.7 * smoothstep(0.2, 0.7, n);
-        foam *= smoothstep(26.0, 20.0, x);
-        float a = clamp(foam * 1.4, 0.0, 1.0) * 0.9;
+        foam *= smoothstep(44.0, 36.0, x);
+        float a = clamp(foam * 1.7 + slick * (0.6 + 0.4 * n), 0.0, 1.0) * 0.94;
         if (a < 0.01) discard;
-        vec3 col = vec3(0.80, 0.84, 0.86) * (BL_SUN_COLOR * BL_SUN_INTENSITY * 0.16 + blSkyColor(vec3(0.0, 1.0, 0.0)) * 0.7);
+        vec3 col = vec3(0.80, 0.84, 0.86) * (BL_SUN_COLOR * BL_SUN_INTENSITY * 0.22 + blSkyColor(vec3(0.0, 1.0, 0.0)) * 1.05);
         col = blApplyFog(col, cameraPosition, vWorldPos);
         gl_FragColor = vec4(col, a);
         #include <tonemapping_fragment>
@@ -371,8 +373,25 @@ function buildSteamer(L, shared) {
 const HULLS = [0xe9e6dc, 0xe9e6dc, 0x22334a, 0xe9e6dc, 0x7a1f1c, 0xdcd6c4, 0x1f4a3c, 0xe9e6dc].map((h) => C(h));
 const HALF_SPHERE = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
 
+/**
+ * A floating thing that bobs: returns a builder view (and a cloth view) whose parts follow one of the rigid
+ * matrices of L.dyn, driven by ctx.shared.ocean.waveHeightAt in the lake updater. Falls back to the static
+ * builders when the matrices are used up.
+ */
+function floater(L, b, x, z, len, yaw, amp = 1) {
+  const idx = L.floaters.length;
+  if (!L.boats || idx >= L.dynMax) return { b, cloth: L.cloth };
+  L.floaters.push({ x, z, len, c: Math.cos(yaw), s: Math.sin(yaw), amp, ph: idx * 1.7 });
+  const view = (target) => {
+    const v = Object.create(target);
+    v.add = (g, m, o = {}) => { Builder.prototype.add.call(target, g, m, { ...o, dyn: idx }); return v; };
+    return v;
+  };
+  return { b: view(L.boats), cloth: view(L.boatCloth) };
+}
+
 /** A keel boat. sails: 0 = moored (furled on the boom), 1 = under sail. */
-function sailingBoat(L, b, x, y, z, yaw, len, hull, sails, heel, k) {
+function sailingBoat(L, b, x, y, z, yaw, len, hull, sails, heel, k, cloth = L.cloth) {
   const m = T(x, y, z, yaw, 0, heel);
   b.add(HALF_SPHERE, m, { ...paint(hull, 0.35), s: [len * 0.155, len * 0.11, len * 0.5], uvScale: [3, 2] });
   b.box(len * 0.27, 0.04, len * 0.86, mul(m, T(0, 0.0, 0)), { color: C(0xcfc6ae), surf: LS.PAINT, rough: 0.8 });
@@ -382,8 +401,8 @@ function sailingBoat(L, b, x, y, z, yaw, len, hull, sails, heel, k) {
   const boomY = 1.05, boomL = len * 0.46;
   b.cyl(0.045, 0.045, boomL, 5, mul(m, T(0, boomY, mz - boomL, 0, Math.PI / 2)), { ...metal(C(0xcfcac0), 0.4, 0.7), open: true });
   if (sails) {
-    L.cloth.add(sailGeometry(boomL * 0.98, mh - boomY - 0.4), mul(m, T(0, boomY + 0.1, mz - 0.08, Math.PI / 2 + 0.2)), { color: C(0xf1ece0), surf: 7, rough: 0.8, wind: [0.05, k, 0] });
-    L.cloth.add(sailGeometry(len * 0.36, mh * 0.78), mul(m, T(0, 0.75, len * 0.47, Math.PI / 2 + 0.28)), { color: C(0xefe7d6), surf: 7, rough: 0.8, wind: [0.06, k + 2, 0] });
+    cloth.add(sailGeometry(boomL * 0.98, mh - boomY - 0.4), mul(m, T(0, boomY + 0.1, mz - 0.08, Math.PI / 2 + 0.2)), { color: C(0xf1ece0), surf: 7, rough: 0.8, wind: [0.05, k, 0] });
+    cloth.add(sailGeometry(len * 0.36, mh * 0.78), mul(m, T(0, 0.75, len * 0.47, Math.PI / 2 + 0.28)), { color: C(0xefe7d6), surf: 7, rough: 0.8, wind: [0.06, k + 2, 0] });
   } else {
     b.cyl(0.13, 0.11, boomL * 0.95, 6, mul(m, T(0, boomY + 0.14, mz - boomL * 0.98, 0, Math.PI / 2)), { color: k % 3 === 0 ? C(0x23365a) : C(0xd9d2c0), surf: LS.CLOTH, rough: 0.9, open: true });
   }
@@ -401,7 +420,9 @@ function buildBoats(L) {
   const wd = CONFIG.wind.dir, windYaw = Math.atan2(-wd.y, wd.x);
   (world.poi.boatsOnLake || []).forEach((s, i) => {
     const len = 8.5 + (i % 3) * 2.2, heel = (i % 2 ? 1 : -1) * (0.12 + 0.03 * (i % 3));
-    sailingBoat(L, b, s.x, 0.22, s.z, windYaw + Math.PI / 2 + (i % 2 ? 0.3 : -0.3) + (i % 2 ? Math.PI : 0), len, HULLS[i % HULLS.length], 1, heel, i);
+    const yaw = windYaw + Math.PI / 2 + (i % 2 ? 0.3 : -0.3) + (i % 2 ? Math.PI : 0);
+    const f = floater(L, b, s.x, s.z, len, yaw, 1.6);
+    sailingBoat(L, f.b, s.x, 0.22, s.z, yaw, len, HULLS[i % HULLS.length], 1, heel, i, f.cloth);
   });
 }
 
@@ -528,8 +549,10 @@ function buildHarbour(L) {
       if (rng() < (LOW ? 0.5 : 0.16)) { rng(); rng(); rng(); continue; }
       const len2 = 6.5 + rng() * 3.5, x = x0 + 4.5 + j * 4.3 + (rng() - 0.5) * 0.5;
       const big = rng() < 0.8;
-      if (big) sailingBoat(L, b, x, 0.2, z + sd * (len2 * 0.5 + 1.25), (sd > 0 ? Math.PI : 0) + (rng() - 0.5) * 0.08, len2, HULLS[k % HULLS.length], 0, (rng() - 0.5) * 0.04, k);
-      else dinghy(b, x, 0.24, z + sd * 3.0, (sd > 0 ? Math.PI : 0) + (rng() - 0.5) * 0.3, HULLS[(k + 3) % HULLS.length]);
+      const byaw = (sd > 0 ? Math.PI : 0) + (rng() - 0.5) * (big ? 0.08 : 0.3), bz = z + sd * (big ? len2 * 0.5 + 1.25 : 3.0);
+      const f = (k % 2 === 0 && L.floaters.length < 10) ? floater(L, b, x, bz, big ? len2 : 4.5, byaw, 1.2) : { b, cloth: L.cloth };   // every other boat rocks at its mooring
+      if (big) sailingBoat(L, f.b, x, 0.2, bz, byaw, len2, HULLS[k % HULLS.length], 0, (rng() - 0.5) * 0.04, k, f.cloth);
+      else dinghy(f.b, x, 0.24, bz, byaw, HULLS[(k + 3) % HULLS.length]);
       k++;
     }
   }
@@ -632,6 +655,80 @@ function buildBridge(L) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------
+// Swans: small groups on the sheltered water by the shore (the river mouth under the viaduct, Ouchy, Morges, Geneva)
+// ---------------------------------------------------------------------------------------------------
+const SWAN_BODY = new THREE.SphereGeometry(1, 7, 4);
+function swan(b, x, z, yaw, k) {
+  const white = { color: C(0xe9e7e0), surf: LS.PAINT, rough: 0.85 };
+  const S = 1.65;                                                         // a mute swan is a metre and a half long
+  const m = T(x, 0.1 * S, z, yaw);
+  b.add(SWAN_BODY, m, { ...white, s: [0.2 * S, 0.15 * S, 0.4 * S], uvScale: [1, 1] });
+  b.add(SWAN_BODY, mul(m, T(0, 0.1 * S, -0.27 * S, 0, -0.5)), { ...white, s: [0.13 * S, 0.07 * S, 0.22 * S], uvScale: [1, 1] });   // raised wings / tail
+  if (k % 4 === 3) return;                                                // head under water, feeding
+  // the S of the neck: three short bars and the head
+  const nk = [[0, 0.08, 0.3], [0, 0.3, 0.42], [0, 0.52, 0.36], [0, 0.62, 0.42]];
+  for (let i = 0; i < 3; i++) {
+    const a = new THREE.Vector3(...nk[i]).multiplyScalar(S).applyMatrix4(m), c = new THREE.Vector3(...nk[i + 1]).multiplyScalar(S).applyMatrix4(m);
+    b.bar(a.x, a.y, a.z, c.x, c.y, c.z, 0.045 * S, { ...white, r2: 0.036 * S }, 5);
+  }
+  b.box(0.07 * S, 0.07 * S, 0.15 * S, mul(m, T(0, 0.61 * S, 0.47 * S, 0, 0.35)), white);
+  b.box(0.04 * S, 0.035 * S, 0.09 * S, mul(m, T(0, 0.585 * S, 0.57 * S, 0, 0.35)), { color: C(0xd9601c), surf: LS.PAINT, rough: 0.6 });
+}
+function buildSwans(L) {
+  const { world } = L.ctx;
+  const b = L.solid('lake');
+  const rng = makeRng(L.seed + 977);
+  const p = world.poi;
+  const spots = [
+    [p.riverMouth.x + 27, p.riverMouth.z + 7.5, 5], [p.riverMouth.x + 52, p.riverMouth.z + 5, 4], [p.riverMouth.x + 78, p.riverMouth.z - 4, 3],
+    [world.shoreX(170) + 14, 170, 4], [world.shoreX(96) + 10, 96, 3], [p.harbour.x + 16, p.harbour.z + 8, 3],
+    [world.shoreX(1250) + 12, 1250, 4], [world.shoreX(1400) + 16, 1400, 4],
+  ];
+  for (const [cx, cz, n] of spots) {
+    if (!(world.height(cx, cz) < -0.25)) continue;                        // open water only
+    const f = floater(L, b, cx, cz, 6, 0, 0.6);                           // the group rides the ripples together
+    if (LOW && cx > world.poi.riverMouth.x + 60 && Math.abs(cz - world.poi.riverMouth.z) > 30) continue;   // low tier: only the swans under the viaduct
+    for (let i = 0; i < (LOW ? Math.min(n, 2) : n); i++) {
+      const a = rng() * 6.28, r = 1.2 + rng() * 4.5, x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r, yaw = rng() * 6.28, k = (rng() * 8) | 0;
+      if (world.height(x, z) < -0.2) swan(f.b, x, z, yaw, k);
+    }
+  }
+}
+
+/** Per frame: the rigid matrices of everything that floats (boats, swans). No allocation. */
+function floatUpdater(L) {
+  const fl = L.floaters, mats = L.dyn.value;
+  const ocean = () => L.ctx.shared.ocean;
+  return (frame) => {
+    const oc = ocean(), wh = oc && oc.waveHeightAt, el = frame.elapsed;
+    for (let i = 0; i < fl.length; i++) {
+      const f = fl[i], hl = f.len * 0.4, hb = Math.max(0.6, f.len * 0.14);
+      let y = 0, pitch = 0, roll = 0;
+      if (wh) {
+        const a = wh(f.x + f.s * hl, f.z + f.c * hl, el), c = wh(f.x - f.s * hl, f.z - f.c * hl, el);
+        const p = wh(f.x - f.c * hb, f.z + f.s * hb, el), q = wh(f.x + f.c * hb, f.z - f.s * hb, el);
+        y = 0.25 * (a + c + p + q); pitch = (c - a) / (2 * hl); roll = (q - p) / (2 * hb);
+      }
+      // the slow roll and nod of a hull at rest, on top of what the ripples do
+      roll = roll * 0.6 + 0.022 * f.amp * Math.sin(el * 1.05 + f.ph) + 0.01 * f.amp * Math.sin(el * 1.9 + f.ph * 2.3);
+      pitch = pitch * 0.6 + 0.012 * f.amp * Math.sin(el * 0.8 + f.ph * 1.3);
+      y = y * 0.8 + 0.035 * f.amp * Math.sin(el * 0.9 + f.ph * 0.7);
+      // M = T(pivot + heave) * R(boat axes) * T(-pivot), written out (rotation small: first order is exact enough)
+      const cs = f.c, sn = f.s;
+      // boat axes in world: fwd = (sn, 0, cs), right = (cs, 0, -sn). Small rotation vector w = right * pitch + fwd * roll
+      const wx = cs * pitch + sn * roll, wz = -sn * pitch + cs * roll;
+      const e = mats[i].elements;
+      // R = I + [w]x  with w = (wx, 0, wz)
+      e[0] = 1; e[1] = wz; e[2] = 0; e[3] = 0;
+      e[4] = -wz; e[5] = 1; e[6] = wx; e[7] = 0;
+      e[8] = 0; e[9] = -wx; e[10] = 1; e[11] = 0;
+      // translation = pivot + heave - R * pivot, pivot = (f.x, 0, f.z)
+      e[12] = 0; e[13] = y - (wz * f.x - wx * f.z); e[14] = 0; e[15] = 1;
+    }
+  };
+}
+
 export function buildLake(L) {
   const shared = {};
   LOW = L.ctx.quality.level === 0;
@@ -642,5 +739,7 @@ export function buildLake(L) {
   part('harbour', () => buildHarbour(L));
   part('quays', () => buildQuays(L));
   part('bridge', () => buildBridge(L));
+  part('swans', () => buildSwans(L));
+  if (L.floaters && L.floaters.length) L.updaters.push(floatUpdater(L));
   return shared;
 }

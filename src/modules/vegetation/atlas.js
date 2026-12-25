@@ -522,4 +522,4 @@ export function makeFrondTexture(w, h, seed) {
 }
 
 // building blocks for the atlases of other routes (vegetation/leman/atlas.js)
-export { newCanvas, inTile, finish, blade, leaf, line, px, LAYERS, paintBroadleaf, paintHillRound, paintHillCypress, paintHillMaquis, paintCrownBlob };
+export { newCanvas, inTile, finish, blade, leaf, line, px, LAYERS, paintBroadleaf, paintHillRound, paintHillCypress, paintHillMaquis, paintCrownBlob, paintReeds, paintMarram };

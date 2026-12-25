@@ -39,13 +39,16 @@ export async function create(ctx) {
 
   const groups = [];
   const cameras = [];                                    // Léman: one establishing viewpoint per station
+  const profile = [];                                    // Léman: triangles per part of each station (tuning aid)
   const builders = leman ? [leman.buildLausanne, leman.buildGeneve] : [buildStationA, buildStationB];
   stations.forEach((st, i) => {
     const b = new Builder(makeRng(leman ? 4300 + i * 91 : 9100 + i * 77));
     b.low = !hi;                                        // helpers use coarser subdivisions on the low tier
+    if (leman) { const r = atlas.r('blank'); b.atlasBlank = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]; }   // see Builder.vert
     b.translate(st.trackX, st.platformTopY, 0);         // station frame (see station/platform.js)
     const out = builders[i](b, { st, atlas, quality, hi, wind, world, theme: themes[st.style] || themes[st.name], index: i, track: leman ? ctx.shared.track : null });
     if (out && out.camera) cameras[i] = { ...out.camera, wide: out.wide };
+    if (b.prof) profile[i] = b.prof;
 
     const group = new THREE.Group();
     group.name = 'station-' + st.name;
@@ -69,5 +72,6 @@ export async function create(ctx) {
   });
 
   ctx.shared.station = { groups, materials: mats, cameras };
+  if (leman) ctx.shared.station.profile = profile;
   return { update() {} };
 }

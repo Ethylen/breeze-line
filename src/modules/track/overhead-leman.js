@@ -31,7 +31,8 @@ function parts(ctx, atlas) {
   const galv = { color: [0.47, 0.48, 0.49], aMat: MAT.galv, uv };
   const alu = { color: [0.56, 0.57, 0.58], aMat: MAT.galv, uv };
   const conc = { color: [0.44, 0.42, 0.38], aMat: MAT.concrete, uv };
-  const sides = level >= 2 ? 5 : 4;
+  const sides = level >= 2 ? 5 : level >= 1 ? 4 : 3;
+  const lite = level === 0;                                  // phones: three-sided tubes, plain insulators, flat lattice bars
   const setShift = (mb, start, v) => { for (let i = start; i < mb.count; i++) mb.data.aShift[i] = v; };
   const tubeS = (mb, pts, radius, n, extra, shifts) => {
     const start = mb.count;
@@ -69,8 +70,8 @@ function parts(ctx, atlas) {
   const foundation = (mb, x, yTop, depth, flag) => {
     const c = { ...conc, aShift: flag };
     flatBox(mb, x - 0.42, yTop - depth, -0.42, x + 0.42, yTop - 0.06, 0.42, c, 'xXzZ');
-    flatBox(mb, x - 0.36, yTop - 0.06, -0.36, x + 0.36, yTop - 0.022, 0.36, c, 'xXYzZ');
-    flatBox(mb, x - 0.22, yTop - 0.022, -0.2, x + 0.22, yTop, 0.2, galv, 'xXYzZ');
+    flatBox(mb, x - 0.36, yTop - 0.06, -0.36, x + 0.36, yTop - 0.022, 0.36, c, lite ? 'Y' : 'xXYzZ');
+    if (!lite) flatBox(mb, x - 0.22, yTop - 0.022, -0.2, x + 0.22, yTop, 0.2, galv, 'xXYzZ');
     if (level >= 3) for (const bx of [-0.17, 0.17]) for (const bz of [-0.15, 0.15]) {
       flatBox(mb, x + bx - 0.018, yTop, bz - 0.018, x + bx + 0.018, yTop + 0.05, bz + 0.018, galv, 'xXYzZ');
     }
@@ -78,13 +79,13 @@ function parts(ctx, atlas) {
   /** Planar lattice girder in the XY plane at z (N-truss: chords, posts, diagonals). */
   const girder = (mb, x0, x1, yb, yt, z, chord, web, flat = false) => {
     const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
-    flatBox(mb, lo, yt - chord, z - chord / 2, hi, yt, z + chord / 2, galv, 'xXyYzZ');
-    flatBox(mb, lo, yb, z - chord / 2, hi, yb + chord, z + chord / 2, galv, 'xXyYzZ');
+    flatBox(mb, lo, yt - chord, z - chord / 2, hi, yt, z + chord / 2, galv, lite ? 'yYzZ' : 'xXyYzZ');
+    flatBox(mb, lo, yb, z - chord / 2, hi, yb + chord, z + chord / 2, galv, lite ? 'yYzZ' : 'xXyYzZ');
     const n = Math.max(2, Math.round((hi - lo) / ((yt - yb) * 1.25)));
     for (let i = 0; i < n; i++) {
       const xa = lo + (hi - lo) * i / n, xb = lo + (hi - lo) * (i + 1) / n;
       const a = i % 2 ? [xa, yt - chord] : [xa, yb + chord], b = i % 2 ? [xb, yb + chord] : [xb, yt - chord];
-      bar(mb, a, b, web, web * 0.5, z, galv, flat);
+      bar(mb, a, b, web, web * 0.5, z, galv, flat || lite);
     }
   };
   /**
@@ -101,25 +102,28 @@ function parts(ctx, atlas) {
       const e = lerp3(p, q, INS / len3(p, q));
       // composite (silicone) insulator: slim grey sheds on a rod
       const prof = [[0, 0.024]];
-      for (let i = 0; i < sheds; i++) { const t0 = 0.1 + (i / sheds) * 0.8, dt = 0.8 / sheds; prof.push([t0, 0.024], [t0 + dt * 0.35, 0.062]); }
+      if (lite) prof.push([0.12, 0.055], [0.88, 0.055]);        // one plain barrel instead of the sheds
+      else for (let i = 0; i < sheds; i++) { const t0 = 0.1 + (i / sheds) * 0.8, dt = 0.8 / sheds; prof.push([t0, 0.024], [t0 + dt * 0.35, 0.062]); }
       prof.push([1, 0.024]);
       const start = mb.count;
-      lathe(mb, p, e, prof, insSides, { color: [0.20, 0.21, 0.23], aMat: MAT.gloss, uv });
+      lathe(mb, p, e, prof, lite ? 3 : insSides, { color: [0.20, 0.21, 0.23], aMat: MAT.gloss, uv });
       setShift(mb, start, 0);
       return e;
     };
     const A1 = insul(A, Bp), C1 = insul(C, Dp);
-    tubeS(mb, [A1, lerp3(A1, Bp, 0.05), Bp], 0.021, sides, alu, [0, 0, 1]);
-    tubeS(mb, [C1, lerp3(C1, Dp, 0.05), Dp], 0.026, sides, alu, [0, 0, DSHIFT]);
+    if (lite) { tubeS(mb, [A1, Bp], 0.023, sides, alu, [0, 1]); tubeS(mb, [C1, Dp], 0.028, sides, alu, [0, DSHIFT]); }
+    else { tubeS(mb, [A1, lerp3(A1, Bp, 0.05), Bp], 0.021, sides, alu, [0, 0, 1]); tubeS(mb, [C1, lerp3(C1, Dp, 0.05), Dp], 0.026, sides, alu, [0, 0, DSHIFT]); }
     const E = lerp3(C1, Dp, 0.10), G = [X(0.72), CY + 0.40, 0];
     tubeS(mb, [E, G], 0.017, sides, alu, [0, 1]);
-    tubeS(mb, [[X(0.5), CY + 0.40, 0], [X(0.02), Bp[1] + 0.01, 0]], 0.0045, 3, galv, [1, 1]);
+    if (!lite) tubeS(mb, [[X(0.5), CY + 0.40, 0], [X(0.02), Bp[1] + 0.01, 0]], 0.0045, 3, galv, [1, 1]);
     const H = [X(-0.62), CY + 0.385, 0.03];
-    tubeS(mb, [H, [X(-0.36), CY + 0.15, 0.03], [X(-0.02), CY + 0.035, 0.012]], 0.011, Math.max(3, sides - 2), alu, [0.55, 0.75, 1]);
+    if (lite) tubeS(mb, [H, [X(-0.02), CY + 0.035, 0.012]], 0.013, 3, alu, [0.55, 1]);
+    else tubeS(mb, [H, [X(-0.36), CY + 0.15, 0.03], [X(-0.02), CY + 0.035, 0.012]], 0.011, Math.max(3, sides - 2), alu, [0.55, 0.75, 1]);
     const clampBox = (x, y, hx, hy, hz, shift) => boxS(mb, x - hx, y - hy, -hz, x + hx, y + hy, hz, galv, 'xXyYzZ', shift);
+    clampBox(cx, CY + SYSTEM_HEIGHT + 0.03, 0.022, 0.04, 0.06, 1);
+    if (lite) return;
     clampBox(H[0], H[1] + 0.012, 0.03, 0.03, 0.045, 0.55);
     clampBox(cx, CY + 0.022, 0.018, 0.022, 0.05, 1);
-    clampBox(cx, CY + SYSTEM_HEIGHT + 0.03, 0.022, 0.04, 0.06, 1);
     clampBox(Dp[0], Dp[1] - 0.015, 0.04, 0.05, 0.035, DSHIFT);
     // swivel brackets on the support
     for (const y of [A[1], C[1]]) boxS(mb, xa - dir * 0.02, y - 0.06, -0.075, xa + dir * 0.045, y + 0.06, 0.075, galv, 'xXyYzZ', 0);
@@ -127,7 +131,7 @@ function parts(ctx, atlas) {
   /** Drop post hanging from a boom, for one or two cantilevers. */
   const dropPost = (mb, x, yTop, yBot) => {
     flatBox(mb, x - 0.06, yBot, -0.06, x + 0.06, yTop, 0.06, galv, 'xXyzZ');
-    flatBox(mb, x - 0.13, yTop - 0.012, -0.13, x + 0.13, yTop + 0.012, 0.13, galv, 'xXyYzZ');
+    if (!lite) flatBox(mb, x - 0.13, yTop - 0.012, -0.13, x + 0.13, yTop + 0.012, 0.13, galv, 'xXyYzZ');
   };
   return { CY, uv, galv, alu, conc, sides, level, tubeS, boxS, bar, hMast, foundation, girder, cantilever, dropPost };
 }
@@ -153,7 +157,7 @@ function lineMastGeometry(ctx, atlas, off) {
   const xp = off / 2, xe = xp + 0.42;
   K.girder(mb, X0 + D, xe, BOOM_Y0, BOOM_Y1, 0, 0.07, 0.05);
   flatBox(mb, X0 - D - 0.012, BOOM_Y0 - 0.05, -B - 0.012, X0 + D + 0.02, BOOM_Y1 + 0.05, B + 0.012, galv, 'xXyYzZ');     // boom shoe
-  for (const xt of [X0 + (xe - X0) * 0.52, xe - 0.12]) K.tubeS(mb, [[X0 + D, MAST_TOP - 0.1, 0], [xt, BOOM_Y1, 0]], 0.012, 4, galv, [0, 0]);
+  for (const xt of [X0 + (xe - X0) * 0.52, xe - 0.12]) K.tubeS(mb, [[X0 + D, MAST_TOP - 0.1, 0], [xt, BOOM_Y1, 0]], K.level === 0 ? 0.014 : 0.012, K.level === 0 ? 3 : 4, galv, [0, 0]);
   K.dropPost(mb, xp, BOOM_Y0, CY + 0.06);
   K.cantilever(mb, xp + 0.06, 1, 0, 6.9);
   // earth wire bracket at the mast head
@@ -306,7 +310,7 @@ export function buildLemanOverhead(ctx, atlas, opts) {
     // box girder: two lattice faces, tied across top and bottom
     for (const z of [-ZW, ZW]) K.girder(mb, bx0, bx1, gY0, gY1, z, 0.08, 0.06, true);
     {
-      const nx = Math.max(2, Math.round((bx1 - bx0) / 4.0));
+      const nx = Math.max(2, Math.round((bx1 - bx0) / (level === 0 ? 8.0 : 4.0)));
       for (let j = 0; j <= nx; j++) {
         const x = bx0 + (bx1 - bx0) * j / nx;
         for (const yy of [gY0 + 0.04, gY1 - 0.04]) flatBox(mb, x - 0.025, yy - 0.025, -ZW, x + 0.025, yy + 0.025, ZW, K.galv, yy < gY1 - 0.1 ? 'xXy' : 'xXY');
@@ -315,7 +319,7 @@ export function buildLemanOverhead(ctx, atlas, opts) {
     if (!portal) {
       // stays from the mast head to both arms
       const lx = y.legs[0];
-      for (const xt of [bx0 + 0.3, lx + (bx1 - lx) * 0.5, bx1 - 0.3]) K.tubeS(mb, [[lx, legTop - 0.1, 0], [xt, gY1, 0]], 0.016, 4, K.galv, [0, 0]);
+      for (const xt of [bx0 + 0.3, lx + (bx1 - lx) * 0.5, bx1 - 0.3]) K.tubeS(mb, [[lx, legTop - 0.1, 0], [xt, gY1, 0]], 0.016, level === 0 ? 3 : 4, K.galv, [0, 0]);
     } else {
       // knee braces
       for (const [lx, d] of [[y.legs[0], 1], [y.legs[1], -1]]) K.bar(mb, [lx + d * 0.15, gY0 - 1.1], [lx + d * 1.3, gY0 + 0.04], 0.07, 0.07, 0, K.galv);

@@ -163,8 +163,10 @@ void main() {
   float gust = blGust(xz, uTime);
   vec2 warp = vec2(blNoise(xz * 0.043 + uTime * 0.02), blNoise(xz * 0.043 + 37.0 - uTime * 0.02)) - 0.5;
   vec2 wc = vec2(dot(xz, BL_WIND_DIR), dot(xz, vec2(-BL_WIND_DIR.y, BL_WIND_DIR.x)));
-  float sl = 0.62 * blNoise(wc * vec2(0.0021, 0.0110) + vec2(uTime * 0.004, 3.7))
-           + 0.38 * blNoise(wc * vec2(0.0067, 0.0290) + vec2(-uTime * 0.007, 11.3));
+  // (the bands meander: currents and old wakes bend them, they never run ruler-straight to the horizon)
+  wc.y += 95.0 * (blNoise(wc * vec2(0.0023, 0.0011) + 1.9) - 0.5) + 30.0 * (blNoise(wc * vec2(0.0071, 0.0040) + 8.3) - 0.5);
+  float sl = 0.58 * blNoise(wc * vec2(0.0024, 0.0190) + vec2(uTime * 0.004, 3.7))
+           + 0.42 * blNoise(wc * vec2(0.0067, 0.0470) + vec2(-uTime * 0.007, 11.3));
   float slick = smoothstep(0.36, 0.56, sl + 0.10 * (gust - 0.5));
   float rip = mix(${glf(R.open[0])} + ${glf(R.open[1])} * gust, ${glf(R.calm[0])} + ${glf(R.calm[1])} * gust * gust * gust, calm);
   rip *= mix(${glf(R.slick)}, 1.0, slick) * (0.80 + 0.45 * (warp.x + 0.5));
@@ -202,6 +204,8 @@ void main() {
     float front = smoothstep(-8.0, 22.0, az) * (1.0 - smoothstep(168.0, 180.0, az));   // lit by the low sun
     float high = smoothstep(0.35, 1.0, el / max(sil, 0.5));
     vec3 mcol = mix(hz * 0.50, hz * 0.66 + vec3(0.070, 0.040, 0.030) * (0.4 + 0.6 * high), front);
+    // the snow of the high summits in the last rose light
+    mcol = mix(mcol, vec3(0.44, 0.31, 0.34), front * high * smoothstep(2.9, 4.6, sil) * 0.8);
     sky = mix(sky, mcol, occ * 0.80);
   }
 #endif
@@ -293,6 +297,10 @@ void main() {
   col *= edge; alpha *= edge;
   float fog = blFogAmount(cameraPosition, vWorld);
   col = mix(col, blFogColor(-V) * alpha, fog);
+  // the thin haze of the long distances, the same term as the far ground and the panorama (terrain/leman): the far
+  // waterline dissolves into the foot of the Savoy shore instead of drawing a hard edge
+  float air = 1.0 - exp(-max(dist - ${glf(LAKE.airHaze.start)}, 0.0) * ${glf(LAKE.airHaze.k)});
+  col = mix(col, blFogColor(-V) * alpha, air);
 
   gl_FragColor = vec4(col / max(alpha, 1e-4), alpha);
   #include <tonemapping_fragment>

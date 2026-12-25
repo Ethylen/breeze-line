@@ -22,7 +22,7 @@ export function buildLeman(h) {
   const { world, ride, TRAIN } = ctx;
   const track = world.track, sA = world.stations[0], sB = world.stations[1];
   const R = ride.timeline;
-  const tmp = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3();
   const cov = {};
 
   // ---------------------------------------------------------------------------------------------------------
@@ -136,11 +136,21 @@ export function buildLeman(h) {
     if (out.y < fl) out.y = fl;
     return out;
   }
-  const LANE_SIDE = -23, LANE_DRONE = -17, LANE_AERIAL = -74, LANE_JET = -50;
+  const LANE_SIDE = -23, LANE_DRONE = -17, LANE_AERIAL = -74, LANE_JET = -50, LANE_NYON = -22;
   const sideFloor = floorProfile(LANE_SIDE, 4, 2.2, 3);
   const droneFloor = floorProfile(LANE_DRONE, 6, 9);
   const aerialFloor = floorProfile(LANE_AERIAL, 12, 10);
   const jetFloor = floorProfile(LANE_JET, 8, 8, 4);
+  const nyonFloor = floorProfile(LANE_NYON, 3, 3, 2);
+
+  // Portrait screens keep only part of the designed horizontal field: 0 in landscape, 1 on an upright phone.
+  // Station shots pan towards the nose of the train and open up by this much.
+  const portrait = () => clamp((1.25 - ctx.camera.aspect) / 0.6, 0, 1);
+  /** World point beside the line: lateral offset `lat` (m, -X side negative) from the track at distance s. */
+  function beside(s, lat, out) {
+    track.frameAt(clamp(s, 0, track.length), f);
+    return out.copy(f.pos).addScaledVector(f.left, lat);
+  }
 
   // ---------------------------------------------------------------------------------------------------------
   // Time <-> place
@@ -203,18 +213,7 @@ export function buildLeman(h) {
   const castleTrackX = track.xAtZ(castle.z);
   const castleRailY = track.pointAt(track.sAtZ(castle.z), tmp).y;
   const castleGround = Math.max(world.height(castle.x, castle.z), 0);
-  const nyonCam = new THREE.Vector3();
-  {
-    let best = Infinity;
-    for (let dz = 2; dz <= 38; dz += 6) {
-      for (let dx = -64; dx <= -40; dx += 6) {
-        const x = castleTrackX + dx, z = castle.z + dz;
-        const fl = floorAt(x, z, 3.4), g = Math.max(world.height(x, z), 0);
-        const score = (fl - g) * 3 + Math.abs(dx + 52) * 0.2 + Math.abs(dz - 20) * 0.2 + Math.max(0, g - castleRailY - 4) * 2;
-        if (score < best) { best = score; nyonCam.set(x, fl, z); }
-      }
-    }
-  }
+  const castleTop = new THREE.Vector3(castle.x, castleGround + 12, castle.z);
 
   const jet = poi.jet || { x: sB.trackX + 438, z: sB.stopZ + 312, height: 140 };
 
@@ -226,21 +225,57 @@ export function buildLeman(h) {
   const T = {};
   T.depart = R.departAt + 0.4;
   T.cab = timeAtS(ride.startS + DEPART_AHEAD - 7);                    // just before the nose fills the frame
-  T.seat = timeAtZ((cLausanne ? cLausanne.z1 : sA.stopZ + 210) - 92); // leaving the city: the lake opens up below
-  T.aerial = timeAtZ((poi.harbour ? poi.harbour.z : sA.stopZ + 410) - 88);       // Morges: the harbour, the open lake
-  T.viaduct = timeAtS(world.bridge.s0 - 42);
-  T.lakeside = timeAtS(world.bridge.s1 + TRAIN.length + 44);                      // La Côte: few trees between lens and train
+  // The edge of Lausanne, where the line drops towards the lake: a long lens beside the track, the train comes
+  // at us and sweeps past; we then sit down at the window just as the vines and the lake open up.
+  const passZ = (cLausanne ? cLausanne.z1 : sA.stopZ + 210) + 32;
+  T.seat = timeAtZ(passZ) + 0.15;
+  T.pass = T.seat - 4.0;
+  T.aerial = timeAtZ((poi.harbour ? poi.harbour.z : sA.stopZ + 410) - 56);       // Morges: the harbour, the open lake
+  T.viaduct = timeAtS(world.bridge.s0 - 16);                                      // the nose is about to run onto the deck
+  T.cote = timeAtS(world.bridge.s1 + TRAIN.length + 8);                           // the tail has just left the viaduct
   T.nyon = timeAtZ(castle.z - 24);
   T.aisle = timeAtZ(castle.z + TRAIN.length + 44);
   T.jet = timeAtZ((cGeneve ? cGeneve.z0 : sB.stopZ - 180) - 28);
   T.geneva = timeAtZ(sB.stopZ - 80);
   T.arrive = timeAtZ(sB.stopZ - 15.5);
-  const order = ['depart', 'cab', 'seat', 'aerial', 'viaduct', 'lakeside', 'nyon', 'aisle', 'jet', 'geneva', 'arrive'];
+  const order = ['depart', 'cab', 'pass', 'seat', 'aerial', 'viaduct', 'cote', 'nyon', 'aisle', 'jet', 'geneva', 'arrive'];
   for (let i = 1; i < order.length; i++) T[order[i]] = Math.max(T[order[i]], T[order[i - 1]] + 2.4);   // never a flash cut
   const cuts = [[-Infinity, 'stationA']];
   for (const n of order) cuts.push([Math.round(T[n] * 10) / 10, n]);
 
   const seatSign = Math.sign(TRAIN.cameras.seat.pos[0]) || 1;
+
+  // The pass-by camera: low beside the second main track, clear of the catenary masts.
+  const passCam = new THREE.Vector3();
+  {
+    let s = track.sAtZ(passZ);
+    for (const m of ctx.shared.track?.masts || []) { if (m && Math.abs(m.s - s) < 7) s = m.s + 9; }
+    beside(s, (world.secondTrack ? world.secondTrack.offset : -4.3) - 3.7, passCam);
+    passCam.y = Math.max(world.height(passCam.x, passCam.z), 0) + 1.3;
+  }
+
+  // La Côte: a camera on a crane in the vines, 45 m up the slope from the line. It pans with the train, which
+  // runs against the open lake and the Alps. The spot is the one with the clearest sight lines along the stretch.
+  const coteCam = new THREE.Vector3();
+  const sCote0 = ride.stateAt(T.cote, probe).s, sCote1 = ride.stateAt(T.nyon, probe).s;
+  {
+    let best = Infinity;
+    const sMid = (sCote0 + sCote1) / 2 - 18;
+    for (let ds = -14; ds <= 14; ds += 7) {
+      for (let lat = -39; lat >= -51; lat -= 6) {
+        beside(sMid + ds, lat, tmp);
+        const x = tmp.x, z = tmp.z, rail = f.pos.y;
+        const y = Math.max(rail + 9, floorAt(x, z, 3));
+        let score = (y - rail - 9) * 4 + Math.abs(ds) * 0.15 + Math.abs(lat + 45) * 0.3;
+        for (let u = 0.1; u <= 0.91; u += 0.1) {
+          track.pointAt(sCote0 - TRAIN.length * 0.4 + (sCote1 - sCote0) * u, tmp);
+          score += blocked(x, y, z, tmp.x, tmp.y + 2.5, tmp.z);
+        }
+        if (score < best) { best = score; coteCam.set(x, y, z); }
+      }
+    }
+  }
+  const coteDir = track.tangentAt(clamp((sCote0 + sCote1) / 2, 0, track.length), new THREE.Vector3());
 
   const shots = {
     // Lausanne: the station module's own viewpoint if it publishes one; otherwise standing on platform 1 across
@@ -248,9 +283,10 @@ export function buildLeman(h) {
     stationA(st, t, e) {
       const c = stCam(0), d = Math.sin(e * 0.07);
       if (c) {
+        const pk = portrait();
         P.set(c.pos[0] + 0.4 * d, c.pos[1] + 0.12 * Math.sin(e * 0.05), c.pos[2] + 0.8 * d);
-        L.set(c.look[0], c.look[1], c.look[2]);
-        setFov(c.fov || 42);
+        L.set(c.look[0], c.look[1], c.look[2] + (sA.stopZ - 5.5 - c.look[2]) * pk);
+        setFov((c.fov || 42) * (1 + 0.16 * pk));
         return;
       }
       P.set(sA.trackX - 8.6 - 0.3 * d, sA.platformTopY + 1.62 + 0.1 * Math.sin(e * 0.05), sA.stopZ + 15 + 0.9 * d);
@@ -268,27 +304,45 @@ export function buildLeman(h) {
     },
     // Window seat on the lake side: the head turns from the line ahead to the water and the Alps.
     seat(st, t) {
-      const k = smoothstep(T.seat + 0.4, T.seat + 7.5, t);
+      // (in the edit this shot is short: it opens looking well ahead along the shore, where the water already shows)
+      const k = smoothstep(T.seat + 0.3, T.seat + 6.5, t);
       const a = TRAIN.cameras.seat;
-      anchor(st, a, [a.look[0] + seatSign * 3.0 * k, 1.62 - 0.06 * k, a.look[2] - 2.4 * k]);
+      anchor(st, a, [a.look[0] + seatSign * 1.6 * k, 1.9 - 0.2 * k, a.look[2] + 1.3 - 3.6 * k]);
       setFov(60);
+    },
+    // Long lens low beside the line at the edge of Lausanne: the train comes down towards us and sweeps past.
+    pass(st) {
+      P.copy(passCam);
+      track.frameAt(Math.max(st.s - 2, 0), f);
+      L.copy(f.pos).addScaledVector(f.up, 2.3);
+      const d = Math.max(P.distanceTo(L), 4);
+      setFov(clamp(2 * Math.atan(4.6 / d) * 57.2958, 15, 36));
+    },
+    // La Côte from the vines: the train against the lake and the Alps, a slow drift along the rows while panning.
+    cote(st, t) {
+      const k = clamp((t - T.cote) / Math.max(T.nyon - T.cote, 0.1), 0, 1);
+      P.copy(coteCam).addScaledVector(coteDir, -5 + 10 * k);
+      carPt(st, 0, 0, 4.0, -6, L);
+      carPt(st, 1, 0, 4.0, 0, tmp);
+      L.lerp(tmp, smoothstep(0.55, 1, k));
+      setFov(31);
     },
     cab(st) { base.cab(st); },
     // Tracking beside the train from the vineyard side, sun behind the camera: the train against the lake and the Alps.
     lakeside(st, t) {
-      const k = smoothstep(T.lakeside, T.nyon, t);
+      const k = smoothstep(T.cote, T.nyon, t);
       trackingPoint(st, 1, LANE_SIDE, 6.2 + 0.8 * k, 17 - 10 * k, sideFloor, P);
-      carPt(st, 1, 5, 3.6, 0, L);
-      setFov(47);
+      carPt(st, 1, 6, 4.3, 0, L);
+      setFov(44);
     },
     beach(st, t) { shots.lakeside(st, t); },
     // Locked-off above the mouth of the Aubonne: the train crosses the viaduct.
     viaduct(st) {
       P.copy(viaductCam);
       carPt(st, 1, 0, 1.5, 0, tmp);
-      L.set(bridgeMid.x, bridgeMid.y + 1.2, bridgeMid.z + 2).lerp(tmp, 0.22);
+      L.set(bridgeMid.x, bridgeMid.y + 1.2, bridgeMid.z + 2).lerp(tmp, 0.5);
       L.y = bridgeMid.y + 1.2;
-      setFov(35);
+      setFov(37);
     },
     bridge(st, t, e) { shots.viaduct(st, t, e); },
     // High over the vines above Morges: the line, the harbour, the lake, the Alps.
@@ -299,14 +353,26 @@ export function buildLeman(h) {
       track.frameAt(clamp(st.cars[1].sCenter + 60, 0, track.length), f);
       L.copy(f.pos).addScaledVector(f.left, 30); L.y = tmp.y + 7;
       setFov(40);
+      // Manual mode at Genève: this lane ends up behind the station roofs, so ease into the high view over
+      // the tracks towards the Rade and the Jet d'Eau (the cinematic edit never uses this shot there).
+      const g = smoothstep(sB.stopS - 330, sB.stopS - 150, st.s);
+      if (g > 0) {
+        tmpP.copy(P); tmpL.copy(L);
+        shots.jet(st, T.geneva);
+        P.lerpVectors(tmpP, P, g); L.lerpVectors(tmpL, L, g);
+        setFov(40 + 5 * g);
+      }
     },
-    // Locked-off in the meadow opposite Nyon: the castle above the passing train.
-    nyon(st) {
-      P.copy(nyonCam);
-      carPt(st, 1, 0, 2.0, 0, tmp);
-      L.set(castle.x, castleGround + 9, castle.z).lerp(tmp, 0.16);
-      L.y = Math.max(L.y, castleRailY + 5.5);
-      setFov(37);
+    // Nyon: drifting south beside the line, ahead of the train. It comes round the curve below the town and the
+    // white castle, catches us up and sweeps past; houses, castle and lake slide against each other.
+    nyon(st, t) {
+      const k = clamp((t - T.nyon) / Math.max(T.aisle - T.nyon, 0.1), 0, 1);
+      const s = track.sAtZ(castle.z + 36 + 52 * k);
+      beside(s, LANE_NYON, P);
+      P.y = f.pos.y + Math.max(6, sample(nyonFloor, s));
+      carPt(st, 0, 0, 2.5, 0, L);
+      L.lerp(castleTop, 0.3);
+      setFov(40);
     },
     aisle(st) { base.aisle(st); },
     // High behind the train on the Jura side as it runs into Geneva: the station roofs, the Rade, the far bank
@@ -339,9 +405,10 @@ export function buildLeman(h) {
       const c = stCam(1);
       if (c) {
         tmp.set(c.look[0] - c.pos[0], 0, c.look[2] - c.pos[2]).normalize();
-        P.set(c.pos[0] + tmp.x * 2.6 * k, c.pos[1], c.pos[2] + tmp.z * 2.6 * k);
-        L.set(c.look[0], c.look[1], c.look[2]);
-        setFov((c.fov || 42) - 2.5 * k);
+        const pk = portrait();
+        P.set(c.pos[0] + tmp.x * 2.6 * k * (1 - pk), c.pos[1], c.pos[2] + tmp.z * 2.6 * k * (1 - pk));
+        L.set(c.look[0], c.look[1], c.look[2] + (sB.stopZ - 1.5 - c.look[2]) * pk);
+        setFov(((c.fov || 42) - 2.5 * k) * (1 + 0.16 * pk));
         return;
       }
       P.set(sB.trackX - 13.4 + 1.2 * k, sB.railY + 2.35, sB.stopZ + 17 - 3.5 * k);

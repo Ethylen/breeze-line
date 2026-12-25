@@ -283,7 +283,8 @@ export function buildLandmarks(L) {
     out.push({ id: lm.id, name: lm.name, x: lm.x, y, z: lm.z, r: lm.r, top: lm.top, topY: y + lm.top, yaw: lm.yaw || 0, onWater: !!lm.onWater });
     const fn = BUILD[lm.id];
     if (!fn) continue;
-    try { fn(L, lm); } catch (err) { console.error(`[props] landmark ${lm.id} failed`, err); }
+    // each landmark builds on its own: one failing never takes the others (or the town it shares a mesh with) down
+    try { fn(L, lm); out[out.length - 1].built = true; } catch (err) { out[out.length - 1].built = false; console.error(`[props] landmark ${lm.id} failed`, err); }
   }
   return out;
 }

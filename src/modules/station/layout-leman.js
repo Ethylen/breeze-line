@@ -20,9 +20,18 @@ import {
 import {
   EDGE, RAIL_Y, G, mul, hue, slab, stairWell, bayFloor, checkerFloor, plainTrack, bufferStop, yardFence,
   postSign, hangingSign, crossPanel, sheetStand, smokingZone, roofColumns, islandRoof, glassHall, lampion, twinGlobes, mastLight,
+  benchC, facadeLite, marquiseLite, bollardLight,
 } from './city.js';
 
 const YARD_Y = RAIL_Y - 0.75;
+
+/** Triangle bookkeeping per part of a station (published as ctx.shared.station.profile, for tuning the tiers). */
+function profiler(b) {
+  const out = b.prof = {};
+  const count = () => { let n = 0; for (const k of b.buckets.values()) n += k.idx.length / 3; return n; };
+  let last = count(), name = 'start';
+  return (next) => { const n = count(); out[name] = (out[name] || 0) + n - last; last = n; name = next; };
+}
 
 function flagPole(b, atlas, x, z, H, metal, wind, o = {}) {
   b.lathe(x, z, [[0.09, 0], [0.09, 0.3], [0.055, 0.34], [0.03, H]], 8, { ...metal, bot: 0.7 });
@@ -59,7 +68,7 @@ function parterre(b, atlas, x0, x1, z0, z1, k) {
   b.box(x0, -0.02, z0, x1, yk, z0 + e, kerb, 'xXYzZ'); b.box(x0, -0.02, z1 - e, x1, yk, z1, kerb, 'xXYzZ');
   b.box(x0, -0.02, z0 + e, x0 + e, yk, z1 - e, { ...kerb, rot: true }, 'xXY'); b.box(x1 - e, -0.02, z0 + e, x1, yk, z1 - e, { ...kerb, rot: true }, 'xXY');
   // lawn in mown stripes (two slightly different greens)
-  const nz = Math.max(1, Math.round((z1 - z0 - 2 * e) / 1.6)), dz = (z1 - z0 - 2 * e) / nz;
+  const nz = Math.max(1, Math.round((z1 - z0 - 2 * e) / (b.low ? 3.2 : 1.6))), dz = (z1 - z0 - 2 * e) / nz;
   for (let i = 0; i < nz; i++) {
     const t = (i % 2 ? 0.86 : 1.12) * (0.94 + 0.12 * b.rng());
     b.floor(x0 + e, z0 + e + i * dz, x1 - e, z0 + e + (i + 1) * dz, yk - 0.035, { ...k.lawn, tint: k.lawn.tint.map((c) => c * t) }, 3.2);
@@ -140,6 +149,8 @@ export function buildLausanne(b, k) {
   const ok = (x, z, h) => lim(x, z) >= h + 0.05;
   const info = trackInfo(k);
   const free = (x, z, r = 1.1) => !info.posts.some((p) => Math.hypot(p.x - x, p.z - z) < r);
+  const P = profiler(b);
+  if (b.low) b.floorScale = 1.7;                          // phones: coarser floor grids (the baked lamp pools get softer)
 
   // ---- materials (hues from train-study's "ville" palette) --------------------------------------------
   const stucco = S(L.STUCCO, [0.98, 0.8, 0.56]);                                  // warm cream render
@@ -165,6 +176,7 @@ export function buildLausanne(b, k) {
     face: G(L.CONCRETE, [0.84, 0.8, 0.74]),
   };
 
+  P('slab');
   // ---- the island platform (quai 2 / 3) ----------------------------------------------------------------
   const xc = (EDGE + xb) / 2, hw = 2.72, ye = 4.25, yc = 3.72;
   const ra = z0 + 24, rb = z1 - 4.5;
@@ -175,7 +187,9 @@ export function buildLausanne(b, k) {
   slab(b, { ...plat, x0: EDGE, x1: xb, z0, z1, lo: true, hi: true, holes: [hole], ends: { lo: 'ramp', hi: 'ramp' } });
   stairWell(b, hole, -1, { steel: S(L.METAL, [0.62, 0.62, 0.6], { metal: 0.9, rough: 0.45 }), kerb: concrete });
 
+  P('islandRoof');
   const soffit = islandRoof(b, { xc, hw, ye, yc, za: ra, zb: rb, cols, steel, zinc, boards, fascia: rose, valA: rose, valB: cream });
+  P('underRoof');
   const dark = S(L.METAL, [0.07, 0.07, 0.08], { rough: 0.9 });
   const nb = cols.length - 1;
   const clockBays = [Math.round(nb * 0.84), Math.round(nb * 0.4)], ledBays = [Math.round(nb * 0.72), Math.round(nb * 0.28)];
@@ -206,14 +220,15 @@ export function buildLausanne(b, k) {
       crossPanel(b, atlas, 'voie3', xc + hw - 0.75, soffit(hw - 0.75), cols[i] + 0.9, 0.4, 0.4, 0.2, dark, 0);
     }
   }
+  P('islandFurniture');
   // furniture along the column line: benches back to back, bins, flower planters, timetable sheets, ticket machine
   const tub = S(L.WOOD, [0.36, 0.22, 0.18], { ts: 0.8 });                               // timber troughs, oxblood stain
   for (let i = 1; i < cols.length - 1; i++) {
     const z = cols[i];
     if (i === stairBay || i === stairBay + 1) continue;
     if (i % 2 === 1) {
-      if (hi || i % 4 === 1) b.at(xc - 0.42, 0, z + 2.0, 0, () => bench(b, benchWood, steel, 2.0));
-      if (hi || i % 4 === 3) b.at(xc + 0.42, 0, z + 2.0, Math.PI, () => bench(b, benchWood, steel, 2.0));
+      if (hi || i % 4 === 1) b.at(xc - 0.42, 0, z + 2.0, 0, () => benchC(b, benchWood, steel, 2.0));
+      if (hi || i % 4 === 3) b.at(xc + 0.42, 0, z + 2.0, Math.PI, () => benchC(b, benchWood, steel, 2.0));
       if (i % 4 === 1) b.at(xc, 0, z - 0.75, 0, () => bin(b, steel));
     } else {
       b.at(xc, 0, z + 1.7, 0, () => planterBox(b, atlas, 2.2, tub, { w: 0.62, h: 0.52, cope: tub, plants: ['fleurs', 'geranium', 'fleurs', 'lavender'] }));
@@ -230,9 +245,10 @@ export function buildLausanne(b, k) {
   b.at(xc, 0, z0 + 3.5, 0, () => postSign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
   for (const z of [z0 + 7, z0 + 17]) b.at(xc + 0.6, 0, z, 0, () => mastLight(b, steel));
   smokingZone(b, atlas, xc - 1.6, z0 + 10, xc + 1.4, z0 + 13.2, S(L.METAL, [0.6, 0.6, 0.58], { metal: 0.9, rough: 0.5 }));
-  b.at(xc - 0.4, 0, z0 + 15.2, 0, () => bench(b, benchWood, steel, 2.0));
+  b.at(xc - 0.4, 0, z0 + 15.2, 0, () => benchC(b, benchWood, steel, 2.0));
   b.at(xc, YARD_Y, z1 + 7.6, 0, () => postSign(b, atlas, 'warn', 1.2, 0.43, 1.25, steel, { both: true }));
 
+  P('yard');
   // ---- the yard on the lake side: two more tracks, buffer stops, boundary fence --------------------------
   const yard = st.yard || { x0: st.trackX - 5.92, x1: st.trackX + 18.4, z0: z0 - 60, z1: z1 + 40 };
   const yx1 = yard.x1 - st.trackX;
@@ -246,6 +262,7 @@ export function buildLausanne(b, k) {
   });
   yardFence(b, yx1 - 0.25, yard.z0 + 1, yard.z1 - 1, YARD_Y, { concrete: mul(concrete, 0.85), steel: S(L.METAL, [0.3, 0.32, 0.3], { rough: 0.9, metal: 0.4 }), h: 1.5 });
 
+  P('p1floors');
   // ---- platform 1 on the town side (the pad edge) and the station square ---------------------------------
   const pad = st.pad, px0 = pad.x0 - st.trackX, pz0 = pad.z0 + 6, pz1 = pad.z1 - 6;
   const e1 = (st.tracks ? st.tracks[1] - st.trackX : -4.3) - EDGE;                  // platform 1 edge (-5.92)
@@ -267,11 +284,13 @@ export function buildLausanne(b, k) {
   b.box(px0 + 0.82, -0.14, pz0, px0 + 1, 0.02, pz1, { ...concrete, rot: true }, 'xXY');
   b.box(px0 + 0.82, -0.14, pz0 - 0.18, s1, 0.02, pz0, concrete, 'zZY'); b.box(px0 + 0.82, -0.14, pz1, s1, 0.02, pz1 + 0.18, concrete, 'zZY');
 
+  P('house');
   // ---- the station house -----------------------------------------------------------------------------------
   const cz = (R.z0 + R.z1) / 2, cl = 10;
   const C = { x0: R.x0 - 0.9, x1: R.x1 + 0.9, z0: cz - cl, z1: cz + cl }, eC = 11.2, sC = 0.5;
   const WS = { ...R, z1: C.z0 }, WN = { ...R, z0: C.z1 }, eW = 7.7, sW = 0.46;
   const fk = { stucco, stone, wood: joinery, shutter, atlas, plinth: 0.6 };
+  const fac = hi ? facade : facadeLite, marq = hi ? marquise : marquiseLite;
   const arch = (x, kind, pic, o = {}) => ({ kind, x, w: 1.5, y0: kind === 'door' ? 0.03 : 0.9, y1: 3.45, arch: true, fan: 0.75, pic, wood: doorWood, glazed: 0.6, bars: 3, ...o });
   const win = (x, y0, y1, pic, o = {}) => ({ kind: 'win', x, w: 1.15, y0, y1, pic, shutters: hi ? (o.sh || 'open') : null, ...o });
   const pics = ['win0', 'winDark', 'win1', 'win3', 'winDark', 'win2', 'winDark', 'win0', 'win3'];
@@ -282,12 +301,12 @@ export function buildLausanne(b, k) {
       items.push(arch(x, (i + seed) % 3 === 1 ? 'door' : 'win', (i + seed) % 3 === 1 ? 'win2' : p, {}));
       items.push(win(x, 4.95, 6.6, q, { sh: q === 'winDark' && i % 2 ? 'closed' : 'open' }));
     }
-    facade(b, len, 0, eW, items, { ...fk, band: [4.2, eW - 0.12], quoin: hi ? (r === WS ? 'right' : 'left') : null });
-    for (const it of items) if (it.kind === 'win' && it.y0 > 4) flowerBox(b, atlas, it.x, it.y0 - 0.08, 1.25, tub, (Math.round(it.x) + seed) % 3 ? 'fleurs' : 'geranium');
+    fac(b, len, 0, eW, items, { ...fk, band: [4.2, eW - 0.12], quoin: hi ? (r === WS ? 'right' : 'left') : null });
+    if (hi || side === 'E') for (const it of items) if (it.kind === 'win' && it.y0 > 4) flowerBox(b, atlas, it.x, it.y0 - 0.08, 1.25, tub, (Math.round(it.x) + seed) % 3 ? 'fleurs' : 'geranium');
   });
   wing(WS, 'E', 0); wing(WS, 'W', 1); wing(WN, 'E', 2); wing(WN, 'W', 3);
   for (const [r, side] of [[WS, 'S'], [WN, 'N']]) onSide(b, r, side, (len) => {
-    facade(b, len, 0, eW, [arch(len * 0.27, 'win', 'win1'), arch(len * 0.73, 'win', 'winDark'), win(len * 0.27, 4.95, 6.6, 'winDark'), win(len * 0.73, 4.95, 6.6, 'win0'),
+    fac(b, len, 0, eW, [arch(len * 0.27, 'win', 'win1'), arch(len * 0.73, 'win', 'winDark'), win(len * 0.27, 4.95, 6.6, 'winDark'), win(len * 0.73, 4.95, 6.6, 'win0'),
     ], { ...fk, band: [4.2], quoin: hi ? 'both' : null });
     gable(b, len, eW, sW, stucco);
     b.box(len / 2 - 2.2, eW + 0.3, 0, len / 2 + 2.2, eW + 1.2, 0.04, mul(steel, 0.8), 'xXyYZ');
@@ -306,27 +325,29 @@ export function buildLausanne(b, k) {
       items.push(win(x, 5.3, 7.2, pics[(i * 2 + 1) % pics.length], { w: 1.25, shutters: null }));
       items.push(win(x, 8.4, 10.0, pics[(i * 3 + 2) % pics.length], { w: 1.25, shutters: null }));
     }
-    facade(b, len, 0, eC, items, { ...fk, band: [4.75, 7.9, eC - 0.14], quoin: hi ? 'both' : null });
+    fac(b, len, 0, eC, items, { ...fk, band: [4.75, 7.9, eC - 0.14], quoin: hi ? 'both' : null });
     gable(b, len, eC, sC, stucco);
-    for (const it of items) if (it.kind === 'win' && it.y0 > 5 && it.y0 < 6) flowerBox(b, atlas, it.x, it.y0 - 0.08, 1.35, tub, 'geranium');
+    if (hi || side === 'E') for (const it of items) if (it.kind === 'win' && it.y0 > 5 && it.y0 < 6) flowerBox(b, atlas, it.x, it.y0 - 0.08, 1.35, tub, 'geranium');
     b.box(len / 2 - 3.5, eC + 0.35, 0, len / 2 + 3.5, eC + 1.75, 0.05, mul(steel, 0.8), 'xXyYZ');
     b.at(len / 2, eC + 1.05, 0.056, Math.PI / 2, () => picture(b, atlas, 'nameA', 0, 0, 0, 6.8, 1.275, { rough: 0.34 }));
     b.at(len / 2, eC + 3.25, 0.03, 0, () => clock(b, atlas, 'clockA', 0, 0, 0, 0.8, mul(steel, 0.6), { single: true, d: 0.07, emis: 0.6 }));
   });
-  for (const side of ['S', 'N']) onSide(b, C, side, (len) => facade(b, len, 0, eC, [], { ...fk, plinth: 0, band: [eC - 0.14], quoin: hi ? 'both' : null }));
+  for (const side of ['S', 'N']) onSide(b, C, side, (len) => fac(b, len, 0, eC, [], { ...fk, plinth: 0, band: [eC - 0.14], quoin: hi ? 'both' : null }));
   gableRoofX(b, C, eC, sC, { detail: hi, genoise: false, tint: roofTint, oe: 0.55 });
 
+  P('marquise');
   // ---- marquise over platform 1, along the house (mirrored frame: no text inside) --------------------------
   const mz0 = R.z0 + 2, mz1 = R.z1 - 2, mxo = R.x1 + 5.6;
   if (ok(mxo, mz1, 4.2)) {
     b.push().scale(-1, 1, 1);
-    for (const [za, zb] of [[mz0, C.z0 - 0.4], [C.z1 + 0.4, mz1]]) marquise(b, -R.x1, -mxo, za, zb, { iron: steel, zinc, boards, valance: rose, yw: 4.55, yo: 3.75, cols: hi ? 6 : 4 });
-    marquise(b, -C.x1, -mxo, C.z0 - 0.4, C.z1 + 0.4, { iron: steel, zinc, boards, valance: cream, yw: 4.6, yo: 3.75, cols: 4 });
+    for (const [za, zb] of [[mz0, C.z0 - 0.4], [C.z1 + 0.4, mz1]]) marq(b, -R.x1, -mxo, za, zb, { iron: steel, zinc, boards, valance: rose, yw: 4.55, yo: 3.75, cols: hi ? 6 : 4 });
+    marq(b, -C.x1, -mxo, C.z0 - 0.4, C.z1 + 0.4, { iron: steel, zinc, boards, valance: cream, yw: 4.6, yo: 3.75, cols: 4 });
     b.pop();
     for (const z of [mz0 + 9, cz, mz1 - 9]) hangingSign(b, atlas, 'nameA', mxo - 0.25, 3.5, z, 2.7, 0.506, 0.14, dark);
     crossPanel(b, atlas, 'ledA', mxo - 2.4, 3.95, cz + 13, 1.5, 0.52, 0.3, dark, 2.6);
     crossPanel(b, atlas, 'voie1', mxo - 0.9, 3.7, cz - 13, 0.4, 0.4, 0.3, dark, 0);
   }
+  P('houseFurniture');
   // against the house, under the marquise: benches, ticket machine, signs, posters, planters
   onSide(b, WS, 'E', (len) => {
     b.at(len * 0.5, 3.85, 0.04, Math.PI / 2, () => picture(b, atlas, 'buffet', 0, 0, 0, 3.0, 0.646, { rough: 0.4 }));
@@ -342,31 +363,34 @@ export function buildLausanne(b, k) {
     b.at(len * 0.8, 4.35, 0.04, Math.PI / 2, () => picture(b, atlas, 'sortieL', 0, 0, 0, 1.5, 0.42, { rough: 0.34 }));
   });
   const wallX = R.x1 + 0.55;
-  for (const z of hi ? [WS.z0 + 5, WS.z0 + 16, WS.z0 + 26, WN.z0 + 6, WN.z0 + 17, WN.z0 + 27] : [WS.z0 + 16, WN.z0 + 6, WN.z0 + 27]) b.at(wallX, 0, z, Math.PI, () => bench(b, benchWood, steel, 2.0));
+  for (const z of hi ? [WS.z0 + 5, WS.z0 + 16, WS.z0 + 26, WN.z0 + 6, WN.z0 + 17, WN.z0 + 27] : [WS.z0 + 16, WN.z0 + 6, WN.z0 + 27]) b.at(wallX, 0, z, Math.PI, () => benchC(b, benchWood, steel, 2.0));
   b.at(C.x1 + 0.3, 0, cz + 4, Math.PI, () => ticketMachine(b, atlas, S(L.METAL, [0.8, 0.8, 0.78], { rough: 0.9 })));
   b.at(C.x1 + 0.3, 0, cz - 4, Math.PI, () => letterBox(b));
   for (const z of [WS.z0 + 10.5, WS.z0 + 21, WN.z0 + 11.5, WN.z0 + 22]) b.at(wallX - 0.1, 0, z, 0, () => pot(b, atlas, { r: 0.34, h: 0.55, plant: 'fleurs', plantH: 0.8, tint: [0.9, 0.62, 0.56] }));
 
+  P('p1Furniture');
   // ---- platform 1: what stands near the edge is kept under the sun-path limit ------------------------------
   const p1x = e1 - 2.3;
   for (let z = pz0 + 8; z < pz1 - 4; z += 13) {
     const inHouse = z > R.z0 - 3 && z < R.z1 + 3;
     if (!free(p1x - 0.6, z, 1.5)) continue;
     if (!inHouse && ok(p1x, z, 3.9)) b.at(p1x - 0.6, 0, z, Math.PI, () => lanternPost(b, steel, { seg: hi ? 8 : 6 }));
-    else if (!inHouse && ok(p1x - 1.2, z + 4, 1.0) && offCam(p1x - 1.2, z + 4)) b.at(p1x - 1.2, 0, z + 4, Math.PI, () => bench(b, benchWood, steel, 2.0));
+    else if (!inHouse && ok(p1x - 1.2, z + 4, 1.0) && offCam(p1x - 1.2, z + 4)) b.at(p1x - 1.2, 0, z + 4, Math.PI, () => benchC(b, benchWood, steel, 2.0));
     if (!inHouse && ok(p1x - 2.4, z - 3, 1.15) && offCam(p1x - 2.4, z - 3)) b.at(p1x - 2.4, 0, z - 3, 0, () => planterBox(b, atlas, 2.6, tub, { w: 0.62, h: 0.5, cope: tub, plants: ['fleurs', 'lavender', 'geranium'] }));
   }
   for (const z of [R.z1 + 8, pz1 - 5, R.z0 - 8]) if (ok(p1x - 0.5, z, 2.6) && free(p1x - 0.5, z, 1.9)) b.at(p1x - 0.5, 0, z, Math.PI, () => postSign(b, atlas, 'nameA', 2.75, 0.516, 2.2, steel, { both: true }));
 
+  P('square');
   // ---- the square (Place de la Gare) --------------------------------------------------------------------------
   const sqx = (px0 + 1 + R.x0) / 2;
   for (let z = pz0 + 10; z < pz1 - 6; z += 18) {
     for (const x of [px0 + 3.2, R.x0 - 2.6]) if (ok(x, z, 4.0) && (!b.low || Math.round((z - pz0) / 18) % 2 === 0)) b.at(x, 0, z, x < sqx ? Math.PI : 0, () => lanternPost(b, steel, { seg: hi ? 8 : 6 }));
     if (z < R.z1 + 2) {                                    // the forecourt on the town side of the house
       if (ok(sqx, z + 9, 1.2)) b.at(sqx, 0, z + 9, 0, () => planterBox(b, atlas, 3.4, stone, { w: 0.9, h: 0.55, cope: concrete, plants: ['fleurs', 'geranium', 'lavender', 'fleurs'] }));
-      if (ok(sqx + 1.4, z + 9, 1.0) && (hi || z < R.z0)) b.at(sqx + 1.4, 0, z + 9, Math.PI, () => bench(b, benchWood, steel, 2.0));
+      if (ok(sqx + 1.4, z + 9, 1.0) && (hi || z < R.z0)) b.at(sqx + 1.4, 0, z + 9, Math.PI, () => benchC(b, benchWood, steel, 2.0));
     }
   }
+  P('garden');
   // the station garden between the house and the end of the square, beside platform 1: two rows of lawn beds with
   // flower borders (everything here lies in the sun's path to the train: nothing higher than a hedge)
   {
@@ -379,8 +403,8 @@ export function buildLausanne(b, k) {
       xs.forEach(([xa, xc2], j) => parterre(b, atlas, xa, xc2, za, zb, { kerb, lawn, plants: (i + j) % 2 ? ['fleurs', 'geranium', 'fleurs', 'lavender'] : ['geranium', 'fleurs', 'lavender', 'fleurs'] }));
       // benches on the cross walks, facing the beds
       const zc = gz0 + i * dz;
-      if (i > 0 && ok(xs[1][0] + 4, zc, 1.0)) b.at(xs[1][0] + 4, 0, zc - 0.5, Math.PI / 2, () => bench(b, benchWood, steel, 2.0));
-      if (i > 0 && hi && ok(xs[0][1] - 4, zc, 1.0)) b.at(xs[0][1] - 4, 0, zc + 0.5, -Math.PI / 2, () => bench(b, benchWood, steel, 2.0));
+      if (i > 0 && ok(xs[1][0] + 4, zc, 1.0)) b.at(xs[1][0] + 4, 0, zc - 0.5, Math.PI / 2, () => benchC(b, benchWood, steel, 2.0));
+      if (i > 0 && hi && ok(xs[0][1] - 4, zc, 1.0)) b.at(xs[0][1] - 4, 0, zc + 0.5, -Math.PI / 2, () => benchC(b, benchWood, steel, 2.0));
     }
     // low wall and hedge between platform 1 and the garden, with gaps at the cross walks
     const hx = s1 - 0.5, wallSt = S(L.STONE, [1.08, 1.02, 0.92]);
@@ -393,6 +417,7 @@ export function buildLausanne(b, k) {
       hedge(b, atlas, hx, za, zb, hh, 0.62);
     }
   }
+  P('squareMisc');
   onSide(b, C, 'W', (len) => {
     b.at(len * 0.2, 4.35, 0.04, Math.PI / 2, () => picture(b, atlas, 'billets', 0, 0, 0, 1.5, 0.42, { rough: 0.34 }));
     b.at(-1.2, 0, 0, Math.PI / 2, () => posterCase(b, atlas, 'poster2', 1.75, 0.8, 1.14, mul(steel, 0.9)));
@@ -410,6 +435,7 @@ export function buildLausanne(b, k) {
   b.at(R.x0 - 1.0, 0, R.z1 - 11, Math.PI, () => postSign(b, atlas, 'pVelo', 0.4, 0.4, 2.1, steel));
   b.at(C.x0 - 9, 0, cz - 12, Math.PI, () => { b.cyl(0, 0, 2.3, 0, 0.03, 0.03, 6, steel); picture(b, atlas, 'taxi', -0.035, 2.5, 0, 0.9, 0.34, { rough: 0.25, back: 0.07 }); });
 
+  P('end');
   return { camera: cam(st, view.pos, view.look, 54), wide: cam(st, wideView.pos, wideView.look, 50) };
 }
 
@@ -433,7 +459,7 @@ function glassFront(b, len, y1, nb, k, o = {}) {
     const off = ((i * 37) % 10) / 10 * 0.3;
     b.quad([p.x0, p.y0, -d + 0.02], [p.x1, p.y0, -d + 0.02], [p.x1, crown, -d + 0.02], [p.x0, crown, -d + 0.02], pane, [hallR[0] + du * off, hallR[1], hallR[0] + du * (off + 0.7), hallR[3]]);
     // steel glazing frame: mullions up to the arch, two transoms, arch bar; doors get heavier frames
-    const nm = 6;
+    const nm = b.low ? 4 : 6;
     for (let m = 0; m <= nm; m++) {
       const x = p.x0 + 0.04 + (w - 0.08) * m / nm, top = m === 0 || m === nm ? spring : yArc(x) - 0.02;
       b.box(x - 0.035, p.y0, -d + 0.03, x + 0.035, top, -d + 0.12, fr, 'xXZ');
@@ -485,6 +511,8 @@ export function buildGeneve(b, k) {
   const ok = (x, z, h) => lim(x, z) >= h + 0.05;
   const info = trackInfo(k);
   const free = (x, z, r = 1.1) => !info.posts.some((p) => Math.hypot(p.x - x, p.z - z) < r);
+  const P = profiler(b);
+  if (b.low) b.floorScale = 1.7;                          // phones: coarser floor grids (the baked lamp pools get softer)
 
   // ---- materials (hues from train-study's "verrière" palette) -------------------------------------------
   const stone = S(L.STONE, [0.98, 1.06, 1.02]);                                    // pale grey-green stone
@@ -510,6 +538,7 @@ export function buildGeneve(b, k) {
   };
   const cell = 0.685;
 
+  P('slab');
   // ---- our platform (quai 1) and the concourse in front of the hall -------------------------------------
   slab(b, { ...plat, x0: EDGE, x1: xb, z0, z1, lo: true, checker: { a: slabA, b: slabB, cell }, ends: { lo: { rampX: 4.6 }, hi: { rampX: 4.6 } } });
   const B = st.building, R = { x0: B.x - st.trackX - B.w / 2, x1: B.x - st.trackX + B.w / 2, z0: B.z - B.l / 2, z1: B.z + B.l / 2 };
@@ -520,6 +549,7 @@ export function buildGeneve(b, k) {
   b.box(px1, -0.14, pz0, px1 + 0.18, 0.02, pz1, { ...concrete, rot: true }, 'xXY');
   b.box(xb, -0.14, pz0 - 0.18, px1 + 0.18, 0.02, pz0, concrete, 'zZY'); b.box(xb, -0.14, pz1, px1 + 0.18, 0.02, pz1 + 0.18, concrete, 'zZY');
 
+  P('building');
   // ---- the hall building ---------------------------------------------------------------------------------
   const eave = 8.4, nbay = Math.max(3, Math.round((R.z1 - R.z0) / 8.2));
   const fk = { stone, trim, steel, atlas };
@@ -566,12 +596,14 @@ export function buildGeneve(b, k) {
     b.tube([[A.x0 - 0.35, yr + 0.08, cz], [A.x1 + 0.35, yr + 0.08, cz]], 0.09, 6, patina, true);
   }
 
+  P('glassHall');
   // ---- the glazed platform hall -----------------------------------------------------------------------------
   const ha = z0 + 5, hb = z1 - 4;
   const frames = roofColumns(ha, hb, 5.8, 0);
   const xa = EDGE + 1.33, xw = R.x0 - 0.22, ys = 4.75;
   const hall = glassHall(b, { xa, xb: xw, ys, rise: 1.95, frames, steel, light, glassTint: [0.55, 0.86, 0.82], wallFrom: R.z0, wallTo: R.z1 });
   const under = (x) => hall.y(x);
+  P('underHall');
   const nf = frames.length - 1;
   const clockF = [Math.round(nf * 0.8), Math.round(nf * 0.3)], ledF = [Math.round(nf * 0.66), Math.round(nf * 0.16)];
   let sector = 0;
@@ -591,11 +623,12 @@ export function buildGeneve(b, k) {
       crossPanel(b, atlas, 'sec' + s, xa + 1.21, under(xa + 1.21) + 0.2, zm + 1.5, 0.4, 0.4, drop(xa + 1.21, 3.75), dark, 0);
     }
   }
+  P('platFurniture');
   // furniture: planters and benches on the column line, benches and machines against the hall
   for (let i = 1; i < nf; i++) {
     const z = frames[i];
     if (i % 2 === 1) b.at(xa + 0.1, 0, z + 2.9, 0, () => planterBox(b, atlas, 2.4, tub, { w: 0.62, h: 0.52, cope: trim, plants: ['fleurs', 'lavender', 'fleurs', 'geranium'] }));
-    else { b.at(xa + 0.5, 0, z + 2.9, Math.PI, () => bench(b, benchWood, chrome, 2.0)); if (i % 4 === 0) b.at(xa + 0.1, 0, z + 1.2, 0, () => bin(b, chrome)); }
+    else { b.at(xa + 0.5, 0, z + 2.9, Math.PI, () => benchC(b, benchWood, chrome, 2.0)); if (i % 4 === 0) b.at(xa + 0.1, 0, z + 1.2, 0, () => bin(b, chrome)); }
   }
   onSide(b, R, 'W', (len) => {
     const bay = len / nbay;
@@ -604,7 +637,7 @@ export function buildGeneve(b, k) {
       b.at(x, 0, 0.14, Math.PI / 2, () => posterCase(b, atlas, ['poster1', 'poster3', 'poster2', 'poster4', 'poster0'][i % 5], 1.8, 0.8, 1.14, mul(steel, 0.9)));
       if (i % 3 === 1) b.at(x, 3.3, 0.15, Math.PI / 2, () => picture(b, atlas, i % 2 ? 'sortieR' : 'billets', 0, 0, 0, 1.1, 0.31, { rough: 0.34 }));
     }
-    for (const i of [0, nbay - 1]) b.at((i + 0.5) * bay, 0, 0.75, Math.PI / 2, () => bench(b, benchWood, chrome, 2.0));
+    for (const i of [0, nbay - 1]) b.at((i + 0.5) * bay, 0, 0.75, Math.PI / 2, () => benchC(b, benchWood, chrome, 2.0));
   });
   const doorZ = (i) => R.z0 + (i + 0.5) * (R.z1 - R.z0) / nbay;
   b.at(R.x0 - 0.42, 0, doorZ(2) - 0.3, 0, () => ticketMachine(b, atlas, S(L.METAL, [0.8, 0.8, 0.78], { rough: 0.9 })));
@@ -616,6 +649,7 @@ export function buildGeneve(b, k) {
   smokingZone(b, atlas, xb - 2.9, z0 + 0.6, xb - 0.3, z0 + 3.6, chrome);
   b.at(4.76, 0, z1 + 1.6, 0, () => picture(b, atlas, 'warn', -0.02, 0.62, 0, 1.2, 0.43, { rough: 0.3, back: 0.02 }));
 
+  P('plaza');
   // ---- plaza towards the lake -------------------------------------------------------------------------------
   const hx = world.poi && world.poi.horloge ? world.poi.horloge.x - st.trackX : 36, hz = world.poi && world.poi.horloge ? world.poi.horloge.z : z0 + 6;
   const clear = (x, z, r = 8.5) => Math.hypot(x - hx, z - hz) > r;
@@ -624,14 +658,14 @@ export function buildGeneve(b, k) {
     for (const x of [gx, gx2]) if (clear(x, z) && (hi || (x === gx) === (Math.round((z - pz0) / 14) % 2 === 0))) b.at(x, 0, z, 0, () => globePost(b, steel, { gseg: hi ? 10 : 8, rings: hi ? 6 : 4 }));
     const zp = z + 7;
     if (zp < pz1 - 3 && clear(gx2, zp)) b.at(gx2 - 0.2, 0, zp, 0, () => planterBox(b, atlas, 3.6, tub, { w: 0.9, h: 0.55, cope: trim, plants: ['fleurs', 'geranium', 'fleurs', 'lavender'] }));
-    if (zp < pz1 - 3 && clear(gx2 - 1.5, zp) && (hi || Math.round((z - pz0) / 14) % 2 === 0)) b.at(gx2 - 1.5, 0, zp, 0, () => bench(b, benchWood, chrome, 2.0));
+    if (zp < pz1 - 3 && clear(gx2 - 1.5, zp) && (hi || Math.round((z - pz0) / 14) % 2 === 0)) b.at(gx2 - 1.5, 0, zp, 0, () => benchC(b, benchWood, chrome, 2.0));
   }
   const fz = cz, fxp = R.x1 + 9.5;
   flagPole(b, atlas, fxp, fz - 6, 8.5, S(L.METAL, [0.82, 0.8, 0.74], { rough: 0.8 }), wind, { name: 'flag', w: 1.35, h: 1.35 });
   flagPole(b, atlas, fxp, fz + 6, 8.5, S(L.METAL, [0.82, 0.8, 0.74], { rough: 0.8 }), wind, { name: 'flagGE', w: 1.75, h: 1.17 });
   for (const z of [doorZ(Math.round(mid - 1)) - 4.1, doorZ(Math.round(mid + 1)) + 4.1]) b.at(R.x1 + 1.0, 0, z, 0, () => pot(b, atlas, { r: 0.46, h: 0.66, plant: 'fleurs', plantH: 1.0, cards: 3, tint: [0.7, 0.8, 0.78] }));
   b.at(R.x1 + 0.4, 0, doorZ(1), Math.PI, () => letterBox(b));
-  b.at(R.x1 + 0.6, 0, doorZ(nbay - 2), Math.PI, () => bench(b, benchWood, chrome, 2.0));
+  b.at(R.x1 + 0.6, 0, doorZ(nbay - 2), Math.PI, () => benchC(b, benchWood, chrome, 2.0));
   b.at(R.x1 + 3.2, 0, R.z1 + 6, 0, () => {
     bikeRack(b, chrome, hi ? 6 : 4);
     b.at(0.02, 0, -1.03, Math.PI / 2, () => bicycle(b, atlas, S(L.METAL, [0.1, 0.4, 0.42], { metal: 0.2, rough: 0.7 }), { lean: 0.1, basket: true }));
@@ -642,6 +676,7 @@ export function buildGeneve(b, k) {
   b.at(gx + 0.6, 0, fz - 13, Math.PI, () => { b.cyl(0, 0, 2.3, 0, 0.03, 0.03, 6, steel); picture(b, atlas, 'lac', -0.035, 2.52, 0, 1.3, 0.364, { rough: 0.3, back: 0.07 }); });
   if (clear(gx + 6, R.z0 - 12, 10)) b.at(gx + 6, 0, R.z0 - 12, 0, () => fountain(b, steel));
 
+  P('yard');
   // ---- the other tracks on the town side: island platform 2 / 3, yard, fence --------------------------------
   const yard = st.yard || { x0: st.trackX - 22, x1: st.trackX + 3.4, z0: z0 - 36, z1: z1 + 52 };
   const yx0 = yard.x0 - st.trackX;
@@ -669,16 +704,24 @@ export function buildGeneve(b, k) {
   if (extra.length >= 2 && extra[0] - extra[1] > 2 * EDGE + 3) {
     const i0 = extra[1] + EDGE, i1 = extra[0] - EDGE, ic = (i0 + i1) / 2, iz0 = z0 + 12, iz1 = z1 - 6;
     slab(b, { ...plat, surface: plaza, margin: plaza, railing: null, x0: i0, x1: i1, z0: iz0, z1: iz1, lo: true, hi: true, ends: { lo: 'ramp', hi: 'ramp' }, bay: 9 });
+    let nIsl = 0;
     for (let z = iz0 + 6; z < iz1 - 3; z += 12) {
       if (!free(ic, z, 1.6) || !offCam(ic, z)) { /* a gantry leg stands here, or the viewpoint */ } else if (ok(ic, z, 5.2)) b.at(ic, 0, z, 0, () => mastLight(b, steel));
-      else if (ok(ic, z, 1.0)) { b.at(ic - 0.42, 0, z, 0, () => bench(b, benchWood, chrome, 2.0)); b.at(ic + 0.42, 0, z, Math.PI, () => bench(b, benchWood, chrome, 2.0)); }
+      else if (ok(ic, z, 1.0)) { b.at(ic - 0.42, 0, z, 0, () => benchC(b, benchWood, chrome, 2.0)); b.at(ic + 0.42, 0, z, Math.PI, () => benchC(b, benchWood, chrome, 2.0)); }
+      // where the sun-path limit rules out lamp masts: knee-high bollard lights along the middle of the platform
+      for (const dz of [3, 9]) if (!ok(ic, z + dz, 5.2) && ok(ic, z + dz, 1.0) && free(ic, z + dz, 1.2) && offCam(ic, z + dz)) b.at(ic, 0, z + dz, 0, () => bollardLight(b, steel));
+      if (!ok(ic, z, 5.2) && ok(ic - 0.9, z - 1.7, 1.05) && free(ic, z - 1.7, 1.2) && offCam(ic, z - 1.7) && (hi || nIsl % 2 === 0)) b.at(ic, 0, z - 1.7, 0, () => bin(b, chrome));
+      nIsl++;
       if (!free(ic, z + 6, 1.9) || !offCam(ic, z + 6)) continue;
       if (ok(ic, z + 6, 2.6)) b.at(ic, 0, z + 6, 0, () => postSign(b, atlas, 'nameB', 2.75, 0.516, 2.2, steel, { both: true }));
+      // a low name board (top at 1.55 m) alternates with the flower troughs
+      else if (nIsl % 2 === 0 && ok(ic, z + 6, 1.6)) b.at(ic, 0, z + 6, 0, () => postSign(b, atlas, 'nameB', 2.75, 0.516, 1.22, steel, { both: true }));
       else if (ok(ic, z + 6, 1.1)) b.at(ic, 0, z + 6, 0, () => planterBox(b, atlas, 2.4, tub, { w: 0.62, h: 0.5, cope: trim, plants: ['fleurs', 'geranium'] }));
     }
     if (ok(ic, iz0 + 3, 2.8) && free(ic, iz0 + 9, 3.2)) b.at(ic + 0.1, 0, iz0 + 9, 0, () => shelter(b, atlas, 4.6, 1.55, { frame: steel, boards: S(L.WOOD, [0.7, 0.74, 0.72]), zinc: S(L.ZINC, [1, 1, 1], { metal: 0.85 }), iron: chrome, poster: 'poster1' }));
   }
   yardFence(b, yx0 + 0.25, yard.z0 + 1, yard.z1 - 1, YARD_Y, { concrete: mul(concrete, 0.85), steel: S(L.METAL, [0.3, 0.32, 0.3], { rough: 0.9, metal: 0.4 }), h: Math.max(0.6, Math.min(1.5, lim(yx0 + 0.25, st.stopZ - 20) - YARD_Y - 0.5)) });
 
+  P('end');
   return { camera: cam(st, c.pos, c.look, 54), wide: cam(st, w.pos, w.look, 50) };
 }
