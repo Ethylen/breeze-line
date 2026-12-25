@@ -95,18 +95,23 @@ export function createEngine(ac, samples, deps) {
   const fade = g.gain(0);
   g.chain(master, comp, makeup, clip, fade, ac.destination);
 
+  // everything except the music passes through here: one level for the whole soundscape
+  const effectsLevel = deps.CONFIG?.audio?.effectsLevel ?? 1;
+  const effects = g.gain(effectsLevel);
+  effects.connect(master);
+
   // ---- perspective buses ------------------------------------------------------------------------
   const bus = {
     env: g.gain(1), intDirect: g.gain(1), intMuffled: g.gain(1), ext: g.gain(1), extOut: g.gain(1),
     music: g.gain(1), reverb: g.gain(1),
   };
   const envLP = g.filter('lowpass', 18000, 0.5), envOut = g.gain(1);
-  g.chain(bus.env, envLP, envOut, master);
+  g.chain(bus.env, envLP, envOut, effects);
   const cabinLP = g.filter('lowpass', 1400, 0.6), intOut = g.gain(0);
-  g.chain(bus.intMuffled, cabinLP, intOut, master);
+  g.chain(bus.intMuffled, cabinLP, intOut, effects);
   bus.intDirect.connect(intOut);
   const airLP = g.filter('lowpass', 16000, 0.5), extPan = g.pan(0), extDist = g.gain(0);
-  g.chain(bus.ext, airLP, extPan, extDist, bus.extOut, master);
+  g.chain(bus.ext, airLP, extPan, extDist, bus.extOut, effects);
   bus.music.connect(master);
   if (!deps.lowTier) {
     try {
@@ -115,7 +120,7 @@ export function createEngine(ac, samples, deps) {
       const conv = count(ac.createConvolver());
       const load = () => { try { conv.buffer = toAudioBuffer(makeImpulseResponse(deps.seed, 2.3, ac.sampleRate), ac); } catch { /* stays dry */ } };
       if (deps.deferReverb) setTimeout(load, 60); else load();
-      g.chain(bus.reverb, conv, g.gain(0.55), master);
+      g.chain(bus.reverb, conv, g.gain(0.55), effects);
     } catch { /* no reverb then */ }
   }
 
@@ -160,7 +165,7 @@ export function createEngine(ac, samples, deps) {
     return s;
   }
 
-  const E = { ac, g, set, buf, bus, src, layer, trainLayer, wobble, play, rng, deps, stats, timeline: [] };
+  const E = { ac, g, effectsLevel, set, buf, bus, src, layer, trainLayer, wobble, play, rng, deps, stats, timeline: [] };
   const env = buildEnvironment(E);
   const train = buildTrain(E);
   const music = buildMusic(E);

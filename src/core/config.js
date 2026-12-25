@@ -59,6 +59,11 @@ export const CONFIG = {
     doorsOpenEnd: 63.0,
   },
 
+  // ---- Sound ----
+  audio: {
+    effectsLevel: 0.45,         // train, sea, wind, station (1 = full); does not touch the music
+  },
+
   // ---- Music ----
   music: {
     youtubeId: 'rFZHOHl-L8A',   // Lofi Girl live radio, played in YouTube's own embedded player (audio/radio.js)
