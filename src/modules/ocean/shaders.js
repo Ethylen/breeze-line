@@ -15,7 +15,7 @@ const RIPPLE_LAYERS = [
   { tile: 2.3, turn: 0.52, speed: 0.45, cross: 0.05, slope: 0.075, warp: 0.3 },
 ];
 
-function rippleGLSL(wind, count) {
+export function rippleGLSL(wind, count) {
   let out = '';
   RIPPLE_LAYERS.slice(0, count).forEach((l, i) => {
     const c = Math.cos(l.turn), s = Math.sin(l.turn);

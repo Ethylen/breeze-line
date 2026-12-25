@@ -10,6 +10,7 @@ const VEG_CELL = 14;
 
 export function createListener({ world, TRAIN, ride, shared }) {
   const halfL = TRAIN.carLength / 2;
+  const waterSide = world.waterSide === 1 ? 1 : -1;
   const route = { s0: world.stations[0].stopS - TRAIN.length, s1: world.stations[1].stopS };
 
   // strongest curvature of the route, to normalise the flange noise
@@ -19,18 +20,21 @@ export function createListener({ world, TRAIN, ride, shared }) {
   // foliage density grid from the vegetation module (falls back to the terrain classes)
   let veg = null;
   const v = shared && shared.vegetation;
-  if (v && (v.palms || v.pines || v.shrubs)) {
+  if (v && (v.palms || v.pines || v.shrubs || v.trees || v.vines)) {
     const b = world.bounds, nx = Math.ceil((b.x1 - b.x0) / VEG_CELL), nz = Math.ceil((b.z1 - b.z0) / VEG_CELL);
     const grid = new Float32Array(nx * nz);
     const stamp = (list, weight) => {
       if (!Array.isArray(list)) return;
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
+        if (!p) continue;
         const cx = Math.floor((p.x - b.x0) / VEG_CELL), cz = Math.floor((p.z - b.z0) / VEG_CELL);
         if (cx >= 0 && cz >= 0 && cx < nx && cz < nz) grid[cz * nx + cx] += weight;
       }
     };
     stamp(v.palms, 3); stamp(v.pines, 2); stamp(v.shrubs, 0.6); stamp(v.agaves, 0.3);
+    // optional lists of the Léman route: broadleaf / poplar / fir trees, and vines (many, each one whispers)
+    stamp(v.trees, 2.2); stamp(v.vines, Array.isArray(v.vines) && v.vines.length > 4000 ? 0.04 : 0.12);
     veg = { grid, nx, nz, x0: b.x0, z0: b.z0 };
   }
   const cls = {};
@@ -48,7 +52,7 @@ export function createListener({ world, TRAIN, ride, shared }) {
       return clamp(0.18 + sum / 9, 0, 1);
     }
     world.classify(x, z, cls);
-    return cls.water ? 0 : clamp(0.15 + 0.6 * (cls.dune || 0) + 0.7 * (cls.meadow || 0) + 0.5 * (cls.hill || 0), 0, 1);
+    return cls.water ? 0 : clamp(0.15 + 0.6 * (cls.dune || 0) + 0.7 * (cls.meadow || 0) + 0.5 * (cls.hill || 0) + 0.45 * (cls.vine || 0) + 0.85 * (cls.forest || 0), 0, 1);
   }
 
   const L = {
@@ -121,7 +125,7 @@ export function createListener({ world, TRAIN, ride, shared }) {
 
     // ---- the place ------------------------------------------------------------------------------
     L.shore = world.shoreDist(cp.x, cp.z);
-    L.seaPan = clamp(-rx, -1, 1);                               // the sea lies towards -X
+    L.seaPan = clamp(waterSide * rx, -1, 1);                    // towards the water: the sea on -X, the lake on +X
     L.gust = world.gustAt(cp.x, cp.z, frame.elapsed);
     let calm = 0;
     for (let i = 0; i < world.stations.length; i++) {
@@ -136,8 +140,10 @@ export function createListener({ world, TRAIN, ride, shared }) {
 
     // ---- the line under the train -----------------------------------------------------------------
     const br = world.bridge, tail = st.s - TRAIN.length;
-    L.bridge = clamp((Math.min(st.s, br.s1) - Math.max(tail, br.s0)) / Math.min(TRAIN.length, br.s1 - br.s0), 0, 1);
-    L.onBridge = smooth(br.s0 - 6, br.s0 + 4, L.listenerS) * (1 - smooth(br.s1 - 4, br.s1 + 6, L.listenerS));
+    if (br && br.s1 - br.s0 > 0.5) {
+      L.bridge = clamp((Math.min(st.s, br.s1) - Math.max(tail, br.s0)) / Math.min(TRAIN.length, br.s1 - br.s0), 0, 1);
+      L.onBridge = smooth(br.s0 - 6, br.s0 + 4, L.listenerS) * (1 - smooth(br.s1 - 4, br.s1 + 6, L.listenerS));
+    } else L.bridge = L.onBridge = 0;
     L.curve = clamp(Math.abs(world.track.curvatureAt(st.s - TRAIN.length / 2)) / kMax, 0, 1);
     return L;
   }

@@ -110,7 +110,7 @@ void main() {
   ${vertEnd}
 }`;
 
-const FRAG = (GLSL) => /* glsl */`
+const FRAG = (GLSL, extraKinds = '') => /* glsl */`
 ${fragPars(GLSL)}
 varying vec3 vN;
 varying vec2 vUv;
@@ -153,7 +153,7 @@ void main() {
     alb *= 0.75 + 0.5 * blNoise(vec2(u * 12.0 + 3.0, v * 14.0));
     alb = mix(alb, vec3(0.05, 0.034, 0.028), fiss);
     ao = 1.0 - 0.45 * fiss;
-  } else {
+  }${extraKinds} else {
     // agave: glaucous blue-green with a waxy bloom, paler towards the tip, creamy spined margin
     float edge = abs(u - 0.5) * 2.0;
     alb = mix(vec3(0.095, 0.15, 0.115), vec3(0.19, 0.25, 0.195), smoothstep(0.0, 1.0, v) * 0.7 + 0.3 * rnd);
@@ -178,8 +178,11 @@ uniform float uTime;
 ${WIND}
 void main() { gl_Position = projectionMatrix * viewMatrix * vec4(woodWind(position), 1.0); }`;
 
-/** Build the merged mesh. Shadow casting is restricted to the tubes added with `caster: true`. */
-export function createWoodMesh(ctx, shading, b) {
+/**
+ * Build the merged mesh. Shadow casting is restricted to the tubes added with `caster: true`.
+ * extraKinds: optional GLSL ` else if (kind > 3.5 ...) { ... }` branches for more bark kinds (the Léman route).
+ */
+export function createWoodMesh(ctx, shading, b, extraKinds = '') {
   const { GLSL, quality } = ctx;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
@@ -192,7 +195,7 @@ export function createWoodMesh(ctx, shading, b) {
   g.computeBoundingSphere(); g.computeBoundingBox();
   const material = new THREE.ShaderMaterial({
     name: 'veg-wood', uniforms: shading.litUniforms(), lights: true, fog: false, side: THREE.DoubleSide,
-    vertexShader: VERT(GLSL), fragmentShader: FRAG(GLSL),
+    vertexShader: VERT(GLSL), fragmentShader: FRAG(GLSL, extraKinds),
   });
   const mesh = new THREE.Mesh(g, material);
   mesh.name = 'vegetation-wood';

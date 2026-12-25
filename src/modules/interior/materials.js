@@ -34,6 +34,10 @@ export const SURF = {
 export const LED_X = 0.57;       // |x| of the two ceiling light strips
 export const LED_Y = 3.15;
 const f = (n) => Number(n).toFixed(4);
+// Daylight colour of the side away from the sun: dim land on the coast; on the Léman route that side is the open
+// lake under a bright sky, so it is a little stronger and bluer.
+const LAKE_SIDE = !!(TRAIN.skin && TRAIN.skin.interior);
+const COOL_SIDE = LAKE_SIDE ? 'vec3(0.25, 0.30, 0.40)' : 'vec3(0.20, 0.23, 0.31)';
 
 /**
  * GLSL: the analytic "gobo" of the body-side openings. sunGate(p, L) is the fraction of the sun disc
@@ -217,7 +221,7 @@ export function makeInteriorMaterial(ctx, tex, carUniforms) {
             S += led * 6.0 * pow(max(al, 1e-4), shin) * clamp(0.012 / (alpha * r), 0.0, 1.0);
           }
           // daylight from the window bands (the cab has darker lining and gets less)
-          vec3 warm = vec3(0.62, 0.42, 0.27), cool = vec3(0.20, 0.23, 0.31);
+          vec3 warm = vec3(0.62, 0.42, 0.27), cool = ${COOL_SIDE};
           vec3 bounce = BL_SUN_COLOR * 0.34 * uCar.z;
           float sunSide = vSunLocal.x < 0.0 ? 1.0 : 0.0;
           vec3 cm = mix(cool, warm, sunSide), cp = mix(warm, cool, sunSide) + bounce * 0.9;
@@ -238,7 +242,7 @@ export function makeInteriorMaterial(ctx, tex, carUniforms) {
           reflectedLight.indirectDiffuse *= 1.0 + 0.9 * fuzz;
         }`);
   };
-  mat.customProgramCacheKey = () => 'bl-interior-v1';
+  mat.customProgramCacheKey = () => (LAKE_SIDE ? 'bl-interior-v1-lake' : 'bl-interior-v1');
   return mat;
 }
 

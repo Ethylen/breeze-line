@@ -12,7 +12,7 @@ import { makeRng } from '../../core/noise.js';
 import { vertPars, vertEnd, fragPars, fragEnd, lightFns } from './shading.js';
 
 // ---- shared GLSL: where does a tuft stand, what is it, how big -------------------------------------------
-const COVER_PARS = /* glsl */`
+const COVER_HEAD = /* glsl */`
 uniform sampler2D uHeightMap; uniform vec4 uHfXf;      // xy scale, zw offset
 uniform sampler2D uMask;      uniform vec4 uMaskXf;
 uniform vec2 uCenter;          // tile centre (world xz), a little ahead of the camera
@@ -49,7 +49,10 @@ vec2 coverRoot(out float vis, out float ground) {
   return root;
 }
 
-// palette (linear albedo): x = type; "dry" 0 green .. 1 straw
+`;
+
+// species palette (replaceable: createGroundCover's `palette` option)
+const COAST_PALETTE = /* glsl */`// palette (linear albedo): x = type; "dry" 0 green .. 1 straw
 vec3 coverTint(float type, float dry) {
   if (type < 0.5) return mix(vec3(0.115, 0.160, 0.082), vec3(0.340, 0.285, 0.150), dry * dry);        // marram: grey-green to pale straw
   if (type < 1.5 || type > 2.5) return mix(vec3(0.095, 0.145, 0.042), vec3(0.315, 0.245, 0.110), dry);   // meadow: green to gold
@@ -66,6 +69,7 @@ float coverDryness(float type, vec2 root, float rnd) {
   return clamp(0.08 + 0.5 * blNoise(root * 0.09 + 13.0) + 0.5 * blNoise(root * 0.021 + 5.0) + (rnd - 0.5) * 0.5, 0.0, 1.0);
 }
 `;
+
 
 // ---- ring 0: real blades ------------------------------------------------------------------------------------
 const BLADES_PER_TUFT = 5;
@@ -98,7 +102,7 @@ function seedAttribute(g, count, rng) {
   g.boundingBox = new THREE.Box3(new THREE.Vector3(-1e6, -1e6, -1e6), new THREE.Vector3(1e6, 1e6, 1e6));
 }
 
-const BLADE_VERT = (GLSL) => /* glsl */`
+const BLADE_VERT = (GLSL, COVER_PARS) => /* glsl */`
 ${vertPars(GLSL)}
 ${lightFns}
 ${COVER_PARS}
@@ -209,7 +213,7 @@ function cardGeometry(count, quads, rng) {
   return g;
 }
 
-const CARD_VERT = (GLSL) => /* glsl */`
+const CARD_VERT = (GLSL, COVER_PARS) => /* glsl */`
 ${vertPars(GLSL)}
 ${lightFns}
 ${COVER_PARS}
@@ -289,11 +293,13 @@ void main() {
 }`;
 
 /**
- * Build the ground cover. Returns { meshes, rings, update-free } - the rings re-centre themselves in
+ * Build the ground cover (palette: GLSL defining coverTint / coverAccent / coverDryness; default = the coast).
+ * Returns { meshes, rings, update-free } - the rings re-centre themselves in
  * onBeforeRender, so there is no per-frame work in update().
  */
-export function createGroundCover(ctx, shading, mask, grassAtlas) {
+export function createGroundCover(ctx, shading, mask, grassAtlas, palette = COAST_PALETTE) {
   const { GLSL, quality, scene } = ctx;
+  const COVER_PARS = COVER_HEAD + palette;
   const hf = ctx.shared.heightField;
   const rng = makeRng(ctx.CONFIG.seed ^ 0x9a55);
   const f = Math.sqrt(quality.grassBlades / 220000);      // low 0.43, medium 0.71, high 1, ultra 1.31
@@ -322,14 +328,14 @@ export function createGroundCover(ctx, shading, mask, grassAtlas) {
     if (isBlades) {
       material = new THREE.ShaderMaterial({
         name: 'veg-blades', uniforms, lights: true, fog: false, side: THREE.DoubleSide,
-        vertexShader: BLADE_VERT(GLSL), fragmentShader: BLADE_FRAG(GLSL),
+        vertexShader: BLADE_VERT(GLSL, COVER_PARS), fragmentShader: BLADE_FRAG(GLSL),
       });
     } else {
       uniforms.uAtlas = { value: grassAtlas };
       uniforms.uSize = { value: new THREE.Vector2(ring.size[0], ring.size[1]) };
       material = new THREE.ShaderMaterial({
         name: 'veg-' + ring.name, uniforms, lights: true, fog: false, side: THREE.DoubleSide, alphaToCoverage: true,
-        vertexShader: CARD_VERT(GLSL), fragmentShader: CARD_FRAG(GLSL),
+        vertexShader: CARD_VERT(GLSL, COVER_PARS), fragmentShader: CARD_FRAG(GLSL),
       });
     }
     const geometry = isBlades ? bladeGeometry(ring.n, rng) : cardGeometry(ring.n, ring.quads, rng);

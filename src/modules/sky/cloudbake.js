@@ -33,7 +33,7 @@ void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 // ---- pass 0: weather map (where the cumulus are, and how tall) ---------------------------------
 const NB = 96;
 const WEATHER_SIZE = 2048;
-const WEATHER_FRAG = (GLSL) => /* glsl */`
+const WEATHER_FRAG = (GLSL, comp = null) => /* glsl */`
 ${GLSL.common}
 uniform vec4 uBlobs[${NB}];      // x, z (km), radius (km), top (0..1 of the slab)
 uniform vec2 uSunAz;             // unit, horizontal direction to the sun
@@ -63,7 +63,8 @@ void main() {
   float far = smoothstep(0.55, 0.70, ff) * smoothstep(30.0, 44.0, dist) * (1.0 - smoothstep(84.0, 95.0, dist));
   float farTop = 0.30 + 0.35 * blFbm3(p * 0.12 + 55.0);
   if (far > cov) { top = mix(top, farTop, smoothstep(0.0, 0.3, far - cov)); }
-  cov = max(cov, far * (0.6 + 0.6 * lumps));
+${comp ? `  far *= 1.0 - ${f(comp.clearFar)} * ${clearGlsl(comp, 'p')};
+` : ''}  cov = max(cov, far * (0.6 + 0.6 * lumps));
 
   // keep the line of sight to the sun clear (and a little more on the upwind side, so that the
   // drifting clouds do not swallow the sun during the ride)
@@ -249,7 +250,7 @@ void main() {
 }`;
 
 // ---- pass 2: high clouds + haze bands + contrail + crepuscular shadowing ---------------------
-const HIGH_FRAG = (GLSL) => /* glsl */`
+const HIGH_FRAG = (GLSL, comp = null) => /* glsl */`
 ${GLSL.common}
 ${SKY_MAP_GLSL}
 uniform sampler2D uLow;          // the baked cumulus (for the crepuscular shadows)
@@ -365,7 +366,14 @@ void main() {
   // --- far haze bars, 3 km
   float tB = skyShellDist(sinE, 3.0);
   float dB = bars(dir.xz * tB);
-  float aB = (1.0 - exp(-dB * min(skySlant(sinE, 3.0), 9.0) * 0.22)) * 0.85;
+  float aB = (1.0 - exp(-dB * min(skySlant(sinE, 3.0), 9.0) * 0.22)) * 0.85;${comp ? `
+  // (route composition) the panorama side: no haze bars on the peaks, the cirrus and altocumulus thinned, most
+  // of all low down where the crest line is
+  float clearSide = ${clearGlsl(comp, 'dir.xz')};
+  float lowSide = 1.0 - smoothstep(${f(comp.lowSin[0])}, ${f(comp.lowSin[1])}, sinE);
+  aB *= 1.0 - ${f(comp.clearBars)} * clearSide;
+  float thinHigh = 1.0 - clearSide * mix(${f(comp.clearCirrus[1])}, ${f(comp.clearCirrus[0])}, lowSide);
+  aC *= thinHigh; aA *= thinHigh;` : ''}
 
   // composite far to near: cirrus+contrail (top), altocumulus, bars; premultiplied
   float S = aC * litC, G = aC * 0.85, A = aC;
@@ -397,6 +405,10 @@ void main() {
   gl_FragColor = o;
 }`;
 
+// ---- per-route composition ------------------------------------------------------------------------
+// GLSL for "how much is this horizontal direction inside the sector that must stay clear" (0..1)
+const clearGlsl = (comp, v) => `smoothstep(${f(Math.cos(comp.clearOuter * Math.PI / 180))}, ${f(Math.cos(comp.clearInner * Math.PI / 180))}, dot(normalize(${v}), vec2(${f(comp.clearDir[0])}, ${f(comp.clearDir[1])})))`;
+
 // ---- art direction: where the clouds are ---------------------------------------------------------
 // Cumulus are placed relative to the sun: [azimuth from the sun in degrees (+ = left of the sun, i.e. towards
 // +Z, the direction of travel), distance km, radius km, top 0..1].
@@ -415,6 +427,34 @@ const CUMULUS = [
 const BUBBLES = 6;   // each cumulus is a heap of this many overlapping bubbles (NB >= CUMULUS.length * BUBBLES)
 // altocumulus fields: [azimuth from the sun (deg), distance km, radius km, strength]
 const ALTO = [[34, 15, 12, 1.0], [-58, 20, 11, 0.85], [-150, 17, 12, 0.9], [150, 30, 13, 0.75]];
+
+// The Léman route.  The sun is where it was (low over the Jura, ahead-right), so the sunset side keeps its
+// heaps; but the anti-solar side is now the lake with the Alps behind it, and that is where the window seat
+// looks: the crest line (2 - 5 degrees up, Mont Blanc at +133 deg from the sun) must stand against clear pastel
+// sky.  No towers there: a few small fair-weather cumulus far out behind the ranges, and thinner high cloud.
+const LEMAN = {
+  seed: 177,
+  cumulus: [
+    // right of the sunset, over the Jura
+    [-27, 17.0, 3.6, 0.64], [-41, 24.0, 2.6, 0.45], [-17, 30.0, 2.4, 0.40], [-56, 16.5, 2.2, 0.48],
+    // left of the sunset, further out and lower
+    [21, 26.0, 3.2, 0.52], [34, 34.0, 2.6, 0.42], [12, 40.0, 2.2, 0.36],
+    // ahead, towards Geneva (the cab looks along +59 deg): one modest heap right of the line, a small one beyond the Salève
+    [52, 21.0, 2.8, 0.52], [84, 36.0, 1.9, 0.30],
+    // across the lake: small flat cumulus humilis behind the Savoy ranges, none near Mont Blanc
+    [108, 40.0, 1.5, 0.22], [151, 27.0, 1.5, 0.24], [172, 40.0, 1.4, 0.18], [-151, 30.0, 1.7, 0.26],
+    // behind the train: over Lausanne and the Jura foot
+    [-104, 14.0, 3.0, 0.66], [-124, 25.0, 2.6, 0.46], [-82, 24.0, 2.6, 0.45],
+  ],
+  alto: [[34, 15, 12, 1.0], [-58, 20, 11, 0.85], [-112, 24, 11, 0.7], [0, 0, 1, 0]],
+  // the sector kept clear: centred on the bearing of the middle of the Alps panorama (world x, z), fully clear
+  // within clearInner degrees of it, untouched beyond clearOuter
+  clearDir: [0.9962, -0.0872], clearInner: 62, clearOuter: 96,
+  clearFar: 0.86,              // share of the far-field cumulus line removed in the sector
+  clearBars: 0.92,             // ... of the far haze bars
+  clearCirrus: [0.72, 0.38],   // ... of the cirrus / altocumulus: low down, high up
+  lowSin: [0.10, 0.36],        // sine of the elevation between which "low down" fades out
+};
 
 function fullscreenPass(fragmentShader, uniforms) {
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
@@ -450,10 +490,12 @@ export async function bakeClouds(ctx, { width, height }) {
     return [dist * (Math.cos(a) * sunAz.x + Math.sin(a) * left.x), dist * (Math.cos(a) * sunAz.y + Math.sin(a) * left.y)];
   };
 
-  const rng = makeRng(CONFIG.seed + 77);
+  // route composition: the coast uses the original tables, seed and shader text
+  const comp = ctx.routeId === 'leman' ? LEMAN : null;
+  const rng = makeRng(CONFIG.seed + (comp ? comp.seed : 77));
   const blobs = [];
   const wind = CONFIG.wind.dir;
-  for (const c of CUMULUS) {
+  for (const c of (comp ? comp.cumulus : CUMULUS)) {
     const [cx, cz] = place(c[0] + (rng() - 0.5) * 3, c[1] * (0.96 + rng() * 0.08));
     const R = c[2], top = c[3];
     blobs.push(new THREE.Vector4(cx, cz, R * 0.62, top));
@@ -467,7 +509,7 @@ export async function bakeClouds(ctx, { width, height }) {
     }
   }
   while (blobs.length < NB) blobs.push(new THREE.Vector4(0, 0, 0.001, 0));
-  const alto = ALTO.map((c) => { const [x, z] = place(c[0], c[1]); return new THREE.Vector4(x, z, c[2], c[3]); });
+  const alto = (comp ? comp.alto : ALTO).map((c) => { const [x, z] = place(c[0], c[1]); return new THREE.Vector4(x, z, c[2], c[3]); });
   // cirrus streaks run roughly towards the sunset so that perspective fans them out of the glow
   const sa = 52 * Math.PI / 180;
   const streak = new THREE.Vector2(sunAz.x * Math.cos(sa) - sunAz.y * Math.sin(sa), sunAz.x * Math.sin(sa) + sunAz.y * Math.cos(sa));
@@ -495,7 +537,7 @@ export async function bakeClouds(ctx, { width, height }) {
   // pass 0: weather map
   // (half float: with 8 bits the cloud tops come out terraced, and the grazing sun finds every step)
   const weather = makeTarget(WEATHER_SIZE, WEATHER_SIZE, THREE.ClampToEdgeWrapping, THREE.HalfFloatType);
-  await run(fullscreenPass(WEATHER_FRAG(GLSL), { uBlobs: { value: blobs }, uSunAz: { value: sunAz } }), weather, 1);
+  await run(fullscreenPass(WEATHER_FRAG(GLSL, comp), { uBlobs: { value: blobs }, uSunAz: { value: sunAz } }), weather, 1);
 
   // pass 1: cumulus
   const noisy = makeTarget(width, height, THREE.RepeatWrapping);
@@ -506,7 +548,7 @@ export async function bakeClouds(ctx, { width, height }) {
 
   // pass 2: high clouds
   const high = makeTarget(width, height, THREE.RepeatWrapping);
-  await run(fullscreenPass(HIGH_FRAG(GLSL), {
+  await run(fullscreenPass(HIGH_FRAG(GLSL, comp), {
     uLow: { value: low.texture }, uStreak: { value: streak }, uAlto: { value: alto },
     uContrail: { value: new THREE.Vector4(k0[0], k0[1], k1[0], k1[1]) },
   }), high, 8);

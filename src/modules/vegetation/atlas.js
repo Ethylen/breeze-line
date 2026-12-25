@@ -520,3 +520,6 @@ export function makeFrondTexture(w, h, seed) {
   const tex = finish(canvas, g, 1, 1, { anisotropy: 8, grow: 0.14 });
   return tex;
 }
+
+// building blocks for the atlases of other routes (vegetation/leman/atlas.js)
+export { newCanvas, inTile, finish, blade, leaf, line, px, LAYERS, paintBroadleaf, paintHillRound, paintHillCypress, paintHillMaquis, paintCrownBlob, paintReeds, paintMarram };

@@ -20,10 +20,13 @@ import { createPalms } from './vegetation/palms.js';
 import { createCanopy } from './vegetation/canopy.js';
 import { createForest } from './vegetation/forest.js';
 import { createGroundCover } from './vegetation/groundcover.js';
+import { createLeman } from './vegetation/leman/index.js';
 
 export async function create(ctx) {
   const { quality, CONFIG, scene } = ctx;
   if (!ctx.shared.heightField) { console.warn('[vegetation] no height field: skipped'); return {}; }
+  // the Léman route has its own flora and layout (vineyards, broadleaf trees, reeds): vegetation/leman/
+  if (ctx.world?.id === 'leman') return createLeman(ctx);
 
   const t0 = performance.now();
   const placement = createPlacement(ctx);

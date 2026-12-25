@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { dataTexture } from '../../core/textures.js';
 
-export function makeMaterials(ctx, surf, atlas, groundY) {
+export function makeMaterials(ctx, surf, atlas, groundY, splitZ = 500) {
   const { GLSL, uniforms, quality } = ctx;
   const flatNormal = dataTexture(2, () => [0.5, 0.5, 1, 1], { colorSpace: THREE.NoColorSpace, mipmaps: false });
   const detail = quality.level >= 1;    // world-space weathering noise (skipped on phones)
@@ -59,7 +59,7 @@ export function makeMaterials(ctx, surf, atlas, groundY) {
         float sk = blNoise(vec2((vWPos.x + vWPos.z) * 4.3, vWPos.y * 0.33)) * 0.65 + blNoise(vec2((vWPos.x + vWPos.z) * 13.0, vWPos.y * 0.9)) * 0.35;
         sCol *= 1.0 - 0.30 * smoothstep(0.52, 0.85, sk) * vert * (1.0 - isAtlas) * (0.4 + 0.6 * wN);
         // splash zone: vertical surfaces get dirty near the ground
-        float hg = vWPos.y - (vWPos.z < 500.0 ? uGroundY.x : uGroundY.y);
+        float hg = vWPos.y - (vWPos.z < ${splitZ.toFixed(1)} ? uGroundY.x : uGroundY.y);
         float splash = (1.0 - smoothstep(0.02, 0.5 + 0.3 * wN, hg)) * step(-0.02, hg) * vert * (1.0 - isAtlas);
         sCol = mix(sCol, sCol * vec3(0.62, 0.57, 0.50), splash * 0.75);
         ` : ''}

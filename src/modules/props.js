@@ -23,6 +23,8 @@ function sailGeometry(w, h, nx = 4, ny = 8) {
 }
 
 export async function create(ctx) {
+  // The Léman route has its own built world (src/modules/props/leman/); everything below is the coast, unchanged.
+  if (ctx.world.id === 'leman') return (await import('./props/leman/index.js')).createLeman(ctx);
   const { scene, world, CONFIG, GLSL, uniforms, quality } = ctx;
   const group = new THREE.Group(); group.name = 'props';
   scene.add(group);

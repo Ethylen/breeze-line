@@ -33,7 +33,36 @@ const LAYOUT = {
   cabNumber:  [1128, 552, 320, 112],
   lens:       [1464, 552, 192, 192],
   lensRed:    [1672, 552, 192, 192],
+  one:        [1880, 552, 112, 176],   // class numeral "1" (liveries with a first class; empty on the coast)
 };
+
+/** Wordmark, unit number and cab number of a route livery (dark ink for a white body). */
+function liveryLettering(g, R, T, INK, SANS) {
+  {
+    // wordmark: three concentric arcs, then the name in a plain upright face
+    const [x, y, w, h] = R.wordmark;
+    g.lineCap = 'butt';
+    const cx = x + 96, cy = y + h * 0.80;
+    [[84, 15], [61, 15], [38, 15]].forEach(([r, lw], i) => {
+      g.strokeStyle = INK.arcs[i]; g.lineWidth = lw;
+      g.beginPath(); g.arc(cx, cy, r, Math.PI, Math.PI * 2); g.stroke();
+    });
+    g.fillStyle = INK.word; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    g.font = `700 ${h * 0.66}px ${SANS}`;
+    const tw = g.measureText(T.wordmark).width, sc = Math.min(1, (w - 222) / tw);
+    g.save(); g.translate(x + 212, y + h * 0.80); g.scale(sc, 1); g.fillText(T.wordmark, 0, 0); g.restore();
+  }
+  {
+    const [x, y, w, h] = R.unit;
+    g.fillStyle = INK.dark; g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+    g.font = `700 ${h * 0.62}px ${SANS}`;
+    g.fillText(T.unit, x + w / 2, y + h * 0.74, w - 12);
+    const [cx, cy, cw, ch] = R.cabNumber;
+    g.fillStyle = INK.pale;
+    g.font = `700 ${ch * 0.8}px ${SANS}`;
+    g.fillText(T.unit, cx + cw / 2, cy + ch * 0.8, cw - 10);
+  }
+}
 
 /** LED dot-matrix text: render the text tiny, then draw one round dot per lit pixel. */
 function ledText(g, x, y, w, h, text, rows, color, font = 'bold') {
@@ -79,7 +108,7 @@ function roundRect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
-export function makeAtlas(quality) {
+export function makeAtlas(quality, livery = null) {
   const k = quality.textureSize >= 1024 ? 1 : 0.5;
   const canvas = document.createElement('canvas');
   canvas.width = AW * k; canvas.height = AH * k;
@@ -89,17 +118,19 @@ export function makeAtlas(quality) {
   const SANS = '"Helvetica Neue", Helvetica, Arial, "DejaVu Sans", sans-serif';
   const PALE = '#e9e8e2';
   const R = LAYOUT;
+  const T = livery ? livery.text : null, INK = livery ? livery.ink : null;
 
   // white block (untextured geometry samples here)
   g.fillStyle = '#fff'; g.fillRect(0, 0, 24, 24);
 
   // LED displays (amber on black)
-  ledText(g, ...R.ledFront, 'R1  Cap Soleil', 16, '#ffb224');
-  ledText(g, ...R.ledSide, 'R1 Cap Soleil', 12, '#ffb224');
-  ledText(g, ...R.ledNumber, 'R1', 12, '#ffb224');
+  ledText(g, ...R.ledFront, T ? T.ledFront : 'R1  Cap Soleil', 16, T ? T.led : '#ffb224');
+  ledText(g, ...R.ledSide, T ? T.ledSide : 'R1 Cap Soleil', 12, T ? T.led : '#ffb224');
+  ledText(g, ...R.ledNumber, T ? T.ledNumber : 'R1', 12, T ? T.led : '#ffb224');
 
   // wordmark: italic bold with a small "breeze" swash
-  {
+  if (livery) liveryLettering(g, R, T, INK, SANS);
+  else {
     const [x, y, w, h] = R.wordmark;
     g.fillStyle = PALE; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
     g.font = `italic 800 ${h * 0.74}px ${SANS}`;
@@ -114,7 +145,7 @@ export function makeAtlas(quality) {
     }
   }
   // unit number
-  {
+  if (!livery) {
     const [x, y, w, h] = R.unit;
     g.fillStyle = PALE; g.textBaseline = 'alphabetic'; g.textAlign = 'center';
     g.font = `700 ${h * 0.62}px ${SANS}`;
@@ -124,7 +155,7 @@ export function makeAtlas(quality) {
     g.fillText('4201', cx + cw / 2, cy + ch * 0.8);
   }
   // roundel "BL"
-  {
+  if (!livery) {
     const [x, y, w, h] = R.roundel;
     g.fillStyle = PALE; g.beginPath(); g.arc(x + w / 2, y + h / 2, w * 0.47, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#b3141c'; g.beginPath(); g.arc(x + w / 2, y + h / 2, w * 0.40, 0, Math.PI * 2); g.fill();
@@ -138,14 +169,15 @@ export function makeAtlas(quality) {
     g.fillStyle = PALE; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     g.font = `700 ${h * 0.9}px ${SANS}`;
     g.fillText('2', x + w / 2, y + h * 0.84);
+    if (livery) { g.fillStyle = INK.first; g.fillText('1', R.one[0] + R.one[2] / 2, R.one[1] + h * 0.84); }
   }
   wheelchair(g, R.wheelchair[0], R.wheelchair[1], R.wheelchair[2]);
   bike(g, R.bike[0], R.bike[1], R.bike[2]);
   // small technical lettering per car
-  const lines = ['BL 4201 A   94 87 0 420 101-4   Bpd', 'BL 4201 B   94 87 0 420 201-2   ABp', 'BL 4201 C   94 87 0 420 301-0   Bpd'];
+  const lines = T ? T.data : ['BL 4201 A   94 87 0 420 101-4   Bpd', 'BL 4201 B   94 87 0 420 201-2   ABp', 'BL 4201 C   94 87 0 420 301-0   Bpd'];
   lines.forEach((txt, i) => {
     const [x, y, w, h] = R['data' + i];
-    g.fillStyle = PALE; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillStyle = INK ? INK.dark : PALE; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     g.font = `600 ${h * 0.72}px ${SANS}`;
     g.fillText(txt, x + 4, y + h * 0.78, w - 8);
   });
@@ -174,8 +206,8 @@ export function makeAtlas(quality) {
     g.fillStyle = '#8b8d8a'; g.fillRect(x, y, w, h);
     g.strokeStyle = '#2a2a2a'; g.lineWidth = 3; g.strokeRect(x + 8, y + 8, w - 16, h - 16);
     g.fillStyle = '#1c1c1c'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    g.font = `700 30px ${SANS}`; g.fillText('BREEZE LINE', x + w / 2, y + 48);
-    g.font = `600 19px ${SANS}`; g.fillText('EMU 4201  ·  2026', x + w / 2, y + 78); g.fillText('3 × 600 kW   Vmax 160', x + w / 2, y + 104);
+    g.font = `700 ${T ? 26 : 30}px ${SANS}`; g.fillText(T ? T.plate[0] : 'BREEZE LINE', x + w / 2, y + 48);
+    g.font = `600 19px ${SANS}`; g.fillText(T ? T.plate[1] : 'EMU 4201  ·  2026', x + w / 2, y + 78); g.fillText(T ? T.plate[2] : '3 × 600 kW   Vmax 160', x + w / 2, y + 104);
   }
   // hazard stripes
   {

@@ -8,6 +8,11 @@
 //
 // Car 0 is the leading car (driver's cab at its +Z end), car 2 the trailing car (cab at its -Z end).
 
+import { ROUTE, ROUTE_ID } from './route.js';
+
+// The window seat is on the water side: -X on the coast, +X (the lake) on the Léman route.
+const SEAT_SIDE = ROUTE.waterSide;
+
 const SILL_Y = 1.86, HEAD_Y = 2.94;           // saloon window opening (above top of rail)
 const DOOR_HALF = 0.65, DOOR_Z = 5.6;         // door opening half width, |z| of door centres
 const DOOR_TOP_Y = 3.02;
@@ -69,11 +74,20 @@ export const TRAIN = {
   // Seating reference (2+2, facing bays aligned with the saloon windows, aisle in the middle)
   seat: { aisleHalf: 0.29, cushionY: 1.46, backTopY: 2.28, bayPitch: 1.8 },
 
+  seatSide: SEAT_SIDE,        // which side the hero window seat is on (-1 = -X, +1 = +X)
+
+  // What the train is dressed as (livery, displays, printed matter). Geometry never depends on it.
+  skin: ROUTE_ID === 'leman'
+    ? { id: 'cff', operator: 'CFF', wordmark: 'Arc lémanique', unitNumber: '523 042', line: 'RE', destination: 'Genève', origin: 'Lausanne',
+        lineStops: ROUTE.stops.map((s) => s.name), departureTime: '19:42', firstClass: { car: 0, z0: -4.6, z1: 4.6 }, voltageLabel: '15 kV 16,7 Hz',
+        livery: ROUTE.theme.livery, interior: ROUTE.theme.interior }
+    : { id: 'breeze', operator: 'Breeze Line', destination: 'Cap Soleil', origin: 'Baie des Pins', firstClass: null, livery: null, interior: null },
+
   // Camera anchor points in car-local coordinates (the director uses these; the interior must be
   // built so that these viewpoints are unobstructed and look good).
   cameras: {
     // window seat on the SEA side (-X), middle car, facing forward, in the bay around the z=0 window
-    seat: { car: 1, pos: [-0.93, 2.22, -0.46], look: [-6.0, 1.9, 4.2] },
+    seat: { car: 1, pos: [0.93 * SEAT_SIDE, 2.22, -0.46], look: [6.0 * SEAT_SIDE, 1.9, 4.2] },
     // standing in the aisle looking forward down the saloon
     aisle: { car: 1, pos: [0.0, 2.62, -4.2], look: [0.0, 2.2, 8.0] },
     // driver's eye

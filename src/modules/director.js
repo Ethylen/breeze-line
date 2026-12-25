@@ -2,6 +2,7 @@
 // Publishes ctx.shared.director = { modes, mode, shot, interior, setMode(id, {instant}) }.
 import * as THREE from 'three';
 import { noise2, smoothstep, clamp } from '../core/noise.js';
+import { buildLeman, LEMAN_LABELS } from './director/leman.js';
 
 const MODES = [
   { id: 'cinematic', label: 'Cinematic' },
@@ -32,8 +33,12 @@ const CUTS = [
 export async function create(ctx) {
   const { camera, TRAIN, world, ride, canvas, app } = ctx;
 
+  const leman = ctx.routeId === 'leman';
+  // same ids on every route (tools and shortcuts rely on them); only the labels follow the landscape
+  const modes = leman ? MODES.map((m) => (LEMAN_LABELS[m.id] ? { ...m, label: LEMAN_LABELS[m.id] } : m)) : MODES;
+  let cuts = CUTS;
   const director = {
-    modes: MODES, mode: 'cinematic', shot: 'stationA', interior: false,
+    modes, mode: 'cinematic', shot: 'stationA', interior: false,
     setMode(id) { if (MODES.some((m) => m.id === id)) { director.mode = id; look.yaw = look.pitch = 0; } },
   };
   ctx.shared.director = director;
@@ -121,7 +126,7 @@ export async function create(ctx) {
       // window seat: the head turns slowly from looking ahead to looking out at the sea
       const k = smoothstep(17, 25.5, t);
       const a = TRAIN.cameras.seat;
-      anchor(st, a, [a.look[0] - 3.0 * k, 1.55 - 0.1 * k, a.look[2] - 2.2 * k]);
+      anchor(st, a, [a.look[0] + Math.sign(a.pos[0]) * 3.0 * k, 1.55 - 0.1 * k, a.look[2] - 2.2 * k]);
       fov = 60;
     },
     drone(st, t, e) {
@@ -170,10 +175,20 @@ export async function create(ctx) {
     },
   };
 
+  // The Léman route has its own edit and camera placement (lake on +X, second track and masts on -X).
+  if (leman) {
+    try {
+      const lm = buildLeman({ ctx, P, L, f, carPt, anchor, setFov: (v) => { fov = v; }, shots: { ...shots } });
+      Object.assign(shots, lm.shots);
+      cuts = lm.cuts;
+      director.cuts = cuts;
+    } catch (err) { console.warn('[director] Léman shot list failed, falling back to the generic shots', err); }
+  }
+
   function cinematicShot(t) {
-    let name = CUTS[0][1], start = -Infinity, next = Infinity;
-    for (let i = 0; i < CUTS.length; i++) {
-      if (t >= CUTS[i][0]) { name = CUTS[i][1]; start = CUTS[i][0]; next = i + 1 < CUTS.length ? CUTS[i + 1][0] : Infinity; }
+    let name = cuts[0][1], start = -Infinity, next = Infinity;
+    for (let i = 0; i < cuts.length; i++) {
+      if (t >= cuts[i][0]) { name = cuts[i][1]; start = cuts[i][0]; next = i + 1 < cuts.length ? cuts[i + 1][0] : Infinity; }
     }
     return { name, start, next };
   }

@@ -1,6 +1,7 @@
 // Global constants for Breeze Line. Everything that more than one module must agree on lives here
 // (or in world.js / trainspec.js). Units: metres, seconds. Y is up, sea level is y = 0.
 import * as THREE from 'three';
+import { ROUTE, ROUTE_ID } from './route.js';
 
 const deg = Math.PI / 180;
 
@@ -136,6 +137,20 @@ export function pickQuality(requested) {
   if (mobile) return { ...(cores >= 8 && mem >= 6 ? QUALITY.medium : QUALITY.low), mobile: true };
   if (cores <= 4 || mem <= 4) return { ...QUALITY.medium };
   return { ...QUALITY.high };
+}
+
+// ---- Per-route settings ------------------------------------------------------------------------
+// Applied here, at module evaluation, so that everything derived from CONFIG (the GLSL constants in
+// shaderlib.js, the ride table, the sky bake) sees the final values. The coast route changes nothing.
+CONFIG.routeId = ROUTE_ID;
+CONFIG.route = ROUTE;
+if (ROUTE_ID === 'leman') {
+  // Same sun (low over the Jura, ahead-right of the train). A light breeze off the lake instead of the sea wind.
+  CONFIG.wind.dir = new THREE.Vector2(-0.90, 0.44).normalize();   // from the lake (+X) towards the land
+  CONFIG.wind.speed = 5.0;
+  CONFIG.wind.strength = 0.6;
+  CONFIG.ambient.ground = new THREE.Color(0.27, 0.27, 0.17);       // bounce from grass, vines and gravel, not sand
+  CONFIG.fog.density = 0.00034;                                    // clear evening air: the Alps must read across the lake
 }
 
 // Vertical FOV helper: shots are designed for a 16:9 frame. On narrow (portrait) screens we widen

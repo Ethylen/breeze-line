@@ -39,12 +39,12 @@ export function makeAtlas(ctx, names) {
 }
 
 // ---- small drawing helpers ---------------------------------------------------------------------
-function speckle(g, w, h, rng, n, color, maxR = 2.2, alpha = 0.25) {
+export function speckle(g, w, h, rng, n, color, maxR = 2.2, alpha = 0.25) {
   g.save(); g.fillStyle = color;
   for (let i = 0; i < n; i++) { g.globalAlpha = alpha * rng(); g.beginPath(); g.arc(rng() * w, rng() * h, 0.4 + rng() * maxR, 0, 7); g.fill(); }
   g.restore();
 }
-function streaks(g, w, h, rng, n, color, alpha = 0.12) {
+export function streaks(g, w, h, rng, n, color, alpha = 0.12) {
   g.save();
   for (let i = 0; i < n; i++) {
     const x = rng() * w, y0 = rng() * h * 0.6, len = h * (0.2 + rng() * 0.6), ww = 2 + rng() * 10;
@@ -54,10 +54,10 @@ function streaks(g, w, h, rng, n, color, alpha = 0.12) {
   }
   g.restore();
 }
-function roundRect(g, x, y, w, h, r) {
+export function roundRect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-function fitText(g, text, maxW, font, px) {
+export function fitText(g, text, maxW, font, px) {
   let p = px;
   do { g.font = font.replace('$', p); p -= 2; } while (g.measureText(text).width > maxW && p > 8);
 }
@@ -144,7 +144,7 @@ function clockFace(g, w, h, hour, minute, second) {
 }
 
 /** A lit window seen from outside at dusk: warm room, curtains / blinds / furniture silhouettes. */
-function litWindow(g, w, h, rng, kind) {
+export function litWindow(g, w, h, rng, kind) {
   const grd = g.createRadialGradient(w * 0.5, h * 0.42, 4, w * 0.5, h * 0.5, h * 0.75);
   grd.addColorStop(0, '#ffe3a0'); grd.addColorStop(0.5, '#f0a94e'); grd.addColorStop(1, '#8a4a1a');
   g.fillStyle = grd; g.fillRect(0, 0, w, h);
@@ -188,7 +188,7 @@ function litWindow(g, w, h, rng, kind) {
   g.fillStyle = v; g.fillRect(0, 0, w, h);
 }
 
-function darkWindow(g, w, h, rng) {
+export function darkWindow(g, w, h, rng) {
   const grd = g.createLinearGradient(0, 0, w * 0.4, h);
   grd.addColorStop(0, '#27323f'); grd.addColorStop(0.55, '#141b24'); grd.addColorStop(1, '#0b0f14');
   g.fillStyle = grd; g.fillRect(0, 0, w, h);
@@ -308,7 +308,7 @@ function arrowSign(g, w, h, rng, text, { bg = '#17386e', arrow = 0 } = {}) {
 }
 
 /** Round clump of leaves with optional flowers, on a transparent background. */
-function foliage(g, w, h, rng, { leaf = [38, 74, 30], flower = null, flowerN = 0, spikes = false, hang = false }) {
+export function foliage(g, w, h, rng, { leaf = [38, 74, 30], flower = null, flowerN = 0, spikes = false, hang = false }) {
   const n = spikes ? 70 : 260;
   for (let i = 0; i < n; i++) {
     const a = rng() * Math.PI * 2, rr = Math.sqrt(rng());
@@ -339,7 +339,7 @@ function foliage(g, w, h, rng, { leaf = [38, 74, 30], flower = null, flowerN = 0
   }
 }
 
-function bikeWheel(g, w, h) {
+export function bikeWheel(g, w, h) {
   const c = w / 2, R = w * 0.485;
   g.strokeStyle = '#191919'; g.lineWidth = w * 0.045; g.beginPath(); g.arc(c, c, R - w * 0.0225, 0, 7); g.stroke();
   g.strokeStyle = '#9c9c98'; g.lineWidth = w * 0.022; g.beginPath(); g.arc(c, c, R - w * 0.058, 0, 7); g.stroke();
@@ -362,7 +362,7 @@ function flag(g, w, h, rng) {
   g.fillStyle = f; g.fillRect(0, 0, w, h);
 }
 
-function manhole(g, w, h) {
+export function manhole(g, w, h) {
   const c = w / 2;
   g.fillStyle = '#2c2a27'; g.beginPath(); g.arc(c, c, w * 0.5, 0, 7); g.fill();
   g.strokeStyle = '#4a4641'; g.lineWidth = w * 0.035; g.beginPath(); g.arc(c, c, w * 0.44, 0, 7); g.stroke();

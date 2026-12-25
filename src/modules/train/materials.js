@@ -226,8 +226,16 @@ const PAINT_COLOR = /* glsl */`
   diffuseColor.rgb = col;
 `;
 
-export function makePaintMaterial(ctx, atlas, car) {
+/** Paint shader body for a livery (see train/livery.js); null = the built-in coast livery, text unchanged. */
+function paintColor(livery) {
+  if (!livery) return PAINT_COLOR;
+  const i0 = PAINT_COLOR.indexOf('  // ---- livery'), i1 = PAINT_COLOR.indexOf('  // ---- lettering decals');
+  return PAINT_COLOR.slice(0, i0) + livery.block + (livery.tune ? livery.tune(PAINT_COLOR.slice(i1)) : PAINT_COLOR.slice(i1));
+}
+
+export function makePaintMaterial(ctx, atlas, car, livery = null) {
   const { GLSL } = ctx;
+  const pars = PAINT_PARS(GLSL) + (livery ? livery.pars : ''), body = paintColor(livery);
   const mat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff, roughness: 0.42, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.05,
     vertexColors: true, side: THREE.FrontSide, shadowSide: THREE.DoubleSide, envMapIntensity: 1.0,
@@ -239,9 +247,10 @@ export function makePaintMaterial(ctx, atlas, car) {
       uDecalA: car.uniforms.uDecalA, uDecalB: car.uniforms.uDecalB, uDecalUV: car.uniforms.uDecalUV,
       uFrontDecal: car.uniforms.uFrontDecal, uFrontDecalUV: car.uniforms.uFrontDecalUV,
     });
+    if (livery) shader.uniforms.uLivery = car.uniforms.uLivery;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${PAINT_PARS(GLSL)}`)
-      .replace('#include <color_fragment>', PAINT_COLOR)
+      .replace('#include <common>', `#include <common>\n${pars}`)
+      .replace('#include <color_fragment>', body)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = blRough;')
       .replace('#include <normal_fragment_maps>', /* glsl */`
         normal = normalize(normal - blGrad.x * vAxX - blGrad.y * vAxY - blGrad.z * vAxZ);`)
@@ -250,7 +259,7 @@ export function makePaintMaterial(ctx, atlas, car) {
         material.clearcoat *= blGloss;
         material.clearcoatRoughness = mix(0.045, 0.5, blDirt);`);
   };
-  mat.customProgramCacheKey = () => 'bl-train-paint';
+  mat.customProgramCacheKey = () => 'bl-train-paint' + (livery ? '-' + livery.id : '');
   return mat;
 }
 
@@ -368,7 +377,9 @@ export function makeGlassMaterial(ctx, car) {
           float absorb = mix(0.10, kind > 1.5 && kind < 2.5 ? 0.42 : 0.30, outside);
           if (kind > 2.5) absorb = 0.05;
           float T = (1.0 - fres * mix(0.35, 1.0, outside)) * (1.0 - absorb) * (1.0 - film * 2.0);
-          if (outside < 0.5) spec *= 0.18;
+          if (outside < 0.5) spec *= 0.18;${ctx.world.waterSide === 1 ? `
+          // Léman: the hero seat looks away from the sun; the car body stands between the sun and the inner face of this pane
+          if (outside < 0.5) spec = reflectedLight.indirectSpecular * 0.18;` : ''}
 
           // ---- fake lit saloon (only from outside, only when the real interior is absent) ----------
           vec3 inner = vec3(0.0);
@@ -431,7 +442,7 @@ export function makeGlassMaterial(ctx, car) {
           gl_FragColor = vec4(premul / alpha, alpha);
         }`);
   };
-  mat.customProgramCacheKey = () => 'bl-train-glass';
+  mat.customProgramCacheKey = () => (ctx.world.waterSide === 1 ? 'bl-train-glass-lake' : 'bl-train-glass');
   return mat;
 }
 

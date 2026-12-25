@@ -143,7 +143,7 @@ function mastGeometry(ctx, atlas) {
 }
 
 /** Wires as ribbons expanded in the vertex shader. */
-function wireMaterial(ctx) {
+export function wireMaterial(ctx) {
   return new THREE.ShaderMaterial({
     name: 'bl-wires',
     uniforms: { uResolution: ctx.uniforms.uResolution },

@@ -24,6 +24,9 @@ export function buildTrain(E) {
   const { ac, g, set, buf, bus, src, layer, trainLayer, wobble, play, rng, deps } = E;
   const { TRAIN, world, CONFIG } = deps;
   const R = CONFIG.ride;
+  // The Léman route is a main line: continuously welded rail (only an insulated joint or a thermit weld now and
+  // then, and the points of the two station throats), and the passenger chime is the Swiss three-note jingle.
+  const welded = !!deps.lake;
 
   // ---- standing sounds ----------------------------------------------------------------------------
   // transformer / auxiliary converter hum (100 Hz and harmonics) and the roof-mounted HVAC
@@ -100,7 +103,17 @@ export function buildTrain(E) {
       for (const half of [-0.5, 0.5]) axles.push({ offset: pivot + half * TRAIN.wheelbase, bogie: k * 2 + b, done: 0 });
     }
   }
-  const specialJoints = [world.bridge.s0, world.bridge.s1];       // expansion joints at the viaduct ends
+  const specialJoints = world.bridge ? [world.bridge.s0, world.bridge.s1] : [];       // expansion joints at the viaduct ends
+  // welded rail: which of the 18 m positions still has something to hit, and how hard (0 = nothing)
+  const throat0 = world.stations[0].stopS, throat1 = world.stations[1].stopS - TRAIN.length;
+  function weldedJoint(n, h) {
+    const s = n * JOINT_SPACING;
+    const points = Math.max(smooth(throat0 + 20, throat0 + 45, s) * (1 - smooth(throat0 + 120, throat0 + 170, s)),
+      smooth(throat1 - 190, throat1 - 140, s) * (1 - smooth(throat1 - 40, throat1 - 15, s)));
+    const k = Math.abs(Math.sin(n * 78.233) * 12543.531) % 1;
+    if (points > 0.5) return k < 0.6 ? 0.75 : 0;                   // crossing noses and switch blades of the station throat
+    return k < 0.13 ? 0.34 + 0.2 * h : 0;                          // an insulated joint, a weld that has dipped
+  }
   function scheduleJoints(L, now, look) {
     const v = L.speed;
     for (let i = 0; i < axles.length; i++) {
@@ -110,6 +123,11 @@ export function buildTrain(E) {
         const dest = bogies[a.bogie].input;
         for (let n = Math.floor(a.done / JOINT_SPACING) + 1; n * JOINT_SPACING <= ahead; n++) {
           const h = Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1;          // every joint has its own voice
+          if (welded) {
+            const hard = weldedJoint(n, h);
+            if (hard > 0) play(buf.clack[Math.floor(h * 31 + i) % buf.clack.length], dest, { when: now + Math.max(0, n * JOINT_SPACING - p) / v, rate: 0.84 + 0.16 * h + 0.03 * (i % 3), gain: hard });
+            continue;
+          }
           play(buf.clack[Math.floor(h * 31 + i) % buf.clack.length], dest, { when: now + Math.max(0, n * JOINT_SPACING - p) / v, rate: 0.9 + 0.2 * h + 0.03 * (i % 3) });
         }
         for (let j = 0; j < specialJoints.length; j++) {
@@ -165,11 +183,22 @@ export function buildTrain(E) {
   squealGain.connect(brake);
 
   let load = 0;
+  // Léman: buf.chime is the C - F - F jingle, and it also announces the departure, just before the doors beep.
+  // (Not a timeline event: the sound engine may wake up a few frames after the ride clock has left zero.)
+  let jingleArmed = true, jingleT = -1;
   return {
     seek() { for (const a of axles) a.done = NaN; mastDone = NaN; },
 
     update(L, now) {
       const v = L.speed, sn = L.speedN, inside = L.inside;
+      if (welded) {
+        if (L.t < jingleT - 1e-3) jingleArmed = true;                 // the clock went back: a replay
+        jingleT = L.t;
+        if (jingleArmed && L.t >= 0 && L.state === 'riding') {
+          if (L.t < 0.7) play(buf.chime, chime, { when: now + 0.02, gain: 0.4 });
+          jingleArmed = false;
+        }
+      }
       doppler = inside ? 1 : L.doppler;
 
       // standing sounds are masked once the train is rolling

@@ -2,6 +2,7 @@
 // one canvas atlas with every printed / glowing graphic (signage, displays, newspaper, cab screens).
 import * as THREE from 'three';
 import { hash2 } from '../../core/noise.js';
+import { makeMoquetteCff } from './cff.js';
 
 // ------------------------------------------------------------------------------------------------
 // Moquette: short woven dashes in an offset brick layout, accent colours running in diagonals.
@@ -9,7 +10,8 @@ import { hash2 } from '../../core/noise.js';
 // ------------------------------------------------------------------------------------------------
 export const MOQUETTE_TILE = 0.15;
 
-export function makeMoquette(size) {
+export function makeMoquette(size, skin = null) {
+  if (skin) return makeMoquetteCff(size);            // Léman route: its own weave (cff.js)
   const data = new Uint8Array(size * size * 4);
   const COLS = 12, ROWS = 24;                     // dashes per tile
   const cw = size / COLS, ch = size / ROWS;
@@ -87,11 +89,20 @@ const LAYOUT = {
   radio: [1496, 536, 256, 256],
   cabplate: [1760, 536, 280, 96],
   white: [1760, 640, 32, 32],
+  // only painted by a skin (Léman route); unused, black, on the coast
+  headcover1: [0, 1528, 512, 256],
+  tft: [520, 1528, 500, 200],
+  class1: [0, 1792, 128, 128],
+  class2: [136, 1792, 128, 128],
 };
 
 const FONT = '"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif';
 
-export function makeAtlas(size, rng) {
+/**
+ * @param over optional painters by region name (a route skin, see cff.js): fn(w, h, { g, text, rr, rng, FONT })
+ *             replaces the built-in painter of that region. Without it the atlas is the coast original.
+ */
+export function makeAtlas(size, rng, over = null) {
   const S = size / 2048;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -104,7 +115,7 @@ export function makeAtlas(size, rng) {
     g.save();
     g.setTransform(S, 0, 0, S, x * S, y * S);
     g.beginPath(); g.rect(0, 0, w, h); g.clip();
-    fn(w, h);
+    if (over && over[name]) over[name](w, h, T); else fn(w, h);
     g.restore();
   };
   const text = (str, x, y, px, color, { weight = 600, align = 'left', font = FONT, spacing = 0 } = {}) => {
@@ -114,6 +125,7 @@ export function makeAtlas(size, rng) {
     if (spacing && 'letterSpacing' in g) g.letterSpacing = '0px';
   };
   const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+  const T = { g, text, rr, rng, FONT };
 
   // ---- LED matrix line: text rasterised on a coarse grid, then every LED drawn as a dot ----------
   region('pis', (w, h) => {
@@ -463,6 +475,7 @@ export function makeAtlas(size, rng) {
     g.fillStyle = '#2a2c30'; g.beginPath(); g.arc(128, 128, 13, 0, Math.PI * 2); g.fill();
   });
   region('white', (w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); });
+  if (over) for (const name of ['headcover1', 'tft', 'class1', 'class2']) if (over[name]) region(name, () => {});
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

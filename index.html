@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- Which ride is loading (?route= / stored choice): sets html[data-route] and the title before the first paint. -->
+<script src="src/ui/route-boot.js"></script>
 <title>Breeze Line — a one-minute coastal train ride at sunset</title>
-<meta name="claude:search" content="Breeze Line is a realistic real-time 3D train ride built with three.js. Press Begin and a red electric train leaves a small seaside station, runs along a beach, dunes and a tidal inlet at sunset, and arrives at the next station about one minute later. You can switch between cinematic, window-seat, driver's cab and drone cameras. Also known as a WebGL train simulator, coastal railway scene, or sunset beach train journey.">
+<meta name="claude:search" content="Breeze Line is a realistic real-time 3D train ride built with three.js. Press Begin and a red electric train leaves a small seaside station, runs along a beach, dunes and a tidal inlet at sunset, and arrives at the next station about one minute later. A second ride follows Lake Geneva from Lausanne to Genève: a Swiss regional train, the vineyards of La Côte, Nyon castle, the Alps across the water and the Jet d'Eau. You can switch between cinematic, window-seat, driver's cab and drone cameras. Also known as a WebGL train simulator, coastal railway scene, or sunset beach train journey.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0b0f1a">
 <!-- Optional web fonts. The page is designed around the fallback stacks in css/style.css and looks right without them. -->
@@ -29,9 +31,12 @@
   <div id="loader" role="status" aria-label="Loading Breeze Line">
     <div class="bl-stage">
       <div class="bl-stage-head">
-        <p class="bl-kicker">Baie des Pins <span class="bl-kicker-rule" aria-hidden="true"></span> Cap Soleil</p>
+        <!-- one line per ride; css shows the one that matches html[data-route] (the coast when unset) -->
+        <p class="bl-kicker bl-r-coast">Baie des Pins <span class="bl-kicker-rule" aria-hidden="true"></span> Cap Soleil</p>
+        <p class="bl-kicker bl-r-leman">Lausanne <span class="bl-kicker-rule" aria-hidden="true"></span> Genève</p>
         <div class="bl-wordmark">Breeze Line</div>
-        <p class="bl-sub">A one-minute ride along the coast at sunset</p>
+        <p class="bl-sub bl-r-coast">A one-minute ride along the coast at sunset</p>
+        <p class="bl-sub bl-r-leman">Lausanne to Geneva in one minute, along the lake at golden hour</p>
       </div>
       <div class="bl-stage-foot">
         <div class="loader-track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-track><div class="loader-bar" data-bar></div></div>

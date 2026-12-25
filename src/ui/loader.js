@@ -1,32 +1,17 @@
 // Loading screen shown while the modules build the world (before src/modules/ui.js exists).
-// main.js calls initLoader(app) first thing; it listens to app 'loading' and 'state' events.
+// main.js calls initLoader(app, route) first thing; it listens to app 'loading' and 'state' events.
+// The phrases follow the ride that is loading (src/ui/texts.js).
 // The markup lives in index.html (#loader); it shares the "stage" layout with the title screen, so when
-// loading ends the backdrop dissolves and the name stays exactly where it was.
-
-// What the visitor reads while each module builds (keys are module names from main.js).
-const LABELS = {
-  'terrain data': 'Surveying the coast',
-  sky: 'Lighting the sunset',
-  terrain: 'Shaping dunes and hills',
-  ocean: 'Filling the sea',
-  track: 'Laying the rails',
-  station: 'Building the stations',
-  train: 'Rolling out the train',
-  interior: 'Fitting the window seats',
-  vegetation: 'Planting pines and palms',
-  props: 'Dressing the shore',
-  post: 'Loading the film',
-  audio: 'Tuning the breeze',
-  director: 'Briefing the camera crew',
-  ui: 'Opening the doors',
-  ready: 'All aboard',
-};
+// loading ends the backdrop dissolves and the name stays exactly where it was. The route-dependent lines of that
+// markup are chosen before the first paint by src/ui/route-boot.js + css (html[data-route]).
+import { routeText } from './texts.js';
 
 const FADE_MS = 1400; // keep in sync with the #loader transition in css/style.css
 
-export function initLoader(app) {
+export function initLoader(app, route) {
   const el = document.getElementById('loader');
   if (!el) return;
+  const LABELS = routeText(route || app?.route).loading;
   const bar = el.querySelector('[data-bar]');
   const track = el.querySelector('[data-track]');
   const label = el.querySelector('[data-label]');
