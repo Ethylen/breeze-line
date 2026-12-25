@@ -52,7 +52,7 @@ export async function createLeman(ctx) {
       const six = (d) => xs.some((o) => near(o, x + d * Math.abs(off)));
       const plat = (d) => (st.island && near(x + d * EDGE, d < 0 ? st.platform.x1 : st.platform.x0));
       const kind = (d) => (six(d) ? 'six' : plat(d) ? 'plat' : 'open');
-      return { station: si, x, y: st.railY, z0, z1, neg: kind(-1), pos: kind(1), half: Math.abs(off) / 2, dwarfSide: six(1) ? 1 : -1 };
+      return { station: si, x, y: st.railY, z0, z1, neg: kind(-1), pos: kind(1), half: Math.abs(off) / 2, dwarfSide: six(1) ? 1 : -1, platZ: [st.platform.z0, st.platform.z1] };
     });
     const ls = xs.map((x) => x - st.trackX).sort((a, b) => a - b);
     // gantry legs: a portal where the lake side of the yard is free, else one mast in the widest gap between tracks
@@ -134,7 +134,7 @@ export async function createLeman(ctx) {
 
   part('overhead line', () => {
     const ohl = buildLemanOverhead(ctx, atlas, {
-      offset: off, range: [Math.max(0, rideS0 - 430), Math.min(L, rideS1 + 340)], bridge: zones.bridge, pierS: viaduct.piers[1], pierMastL: viaduct.mastL,
+      offset: off, range: quality.level === 0 ? [Math.max(0, rideS0 - 120), Math.min(L, rideS1 + 120)] : [Math.max(0, rideS0 - 430), Math.min(L, rideS1 + 340)], bridge: zones.bridge, pierS: viaduct.piers[1], pierMastL: viaduct.mastL,
       yards: yards.filter((y) => y.sidings.length > 0).map((y) => ({ s0: y.s0, s1: y.s1, station: y.station, railY: y.railY, tracks: y.tracks, legs: y.legs })),
     });
     scene.add(ohl.group);
@@ -173,8 +173,8 @@ export async function createLeman(ctx) {
     updaters.push(ls.update);
   });
 
-  if (true) { // TEMP
-    scene.traverse((o) => { if (o.isMesh && /ballast|rails|sleepers|masts|gantries|wires|viaduct|lineside|lamps/.test(o.name)) console.warn(`[track] ${o.name}: ${Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1))} tris`); });
+  if (ctx.debug?.hud) {      // per-mesh triangle counts (add ?hud to the URL)
+    scene.traverse((o) => { if (o.isMesh && /ballast|rails|sleepers|masts|gantries|wires|viaduct|lineside|lamps/.test(o.name)) console.info(`[track] ${o.name}: ${Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1))} tris`); });
   }
   return {
     update(frame) { for (let i = 0; i < updaters.length; i++) updaters[i](frame); },

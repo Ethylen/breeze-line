@@ -5,8 +5,8 @@ import { LS, FS, quad } from './material.js';
 import { addBuilding, roof, frame } from './buildings.js';
 
 const MOLASSE = C(0xb3aa90), MOLASSE_L = C(0xc9c0a6), MOLASSE_D = C(0x8f8872);
-const TILE = C(0x8a4932), TILE_D = C(0x6f3d30), TILE_G = C(0x7a6a58);
-const BRICK = C(0x9a5a40), BRICK_L = C(0xb98a66);
+const TILE = C(0x7d4a38, 0.85), TILE_D = C(0x643c32, 0.85), TILE_G = C(0x7a6a58);
+const BRICK = C(0x8c6a54, 0.9), BRICK_L = C(0xb09274, 0.92);
 const WHITE = C(0xe8e2d2), COPPER = C(0x6c9f8c), WOOD = C(0x8c6238), WOOD_D = C(0x5c4026), LEAD = C(0x5d6268);
 const DARK = C(0x0c0e11);
 
@@ -114,7 +114,7 @@ function sauvabelin(L, lm) {
     b.bar(x0, S.y - 1, z0, x1, S.y + H, z1, 0.2, wd, 5);
   }
   // the double spiral stair: treads and outer stringer
-  const n = 72;
+  const n = L.ctx.quality.level === 0 ? 36 : 72;
   for (let k = 0; k < n; k++) for (const ph of [0, Math.PI]) {
     const t = k / n, a = ph + t * Math.PI * 7, r = R0 + (R1 - R0) * t - 1.6;
     b.box(2.6, 0.16, 1.5, M(Math.sin(a) * r, 0.6 + t * (H - 1.2), Math.cos(a) * r, a + Math.PI / 2), w);
@@ -228,21 +228,21 @@ function horloge(L, lm) {
   const [cx, cz] = S.P(0, 0);
   const y0 = S.y + 0.75;
   const ct = Math.cos(tilt), st = Math.sin(tilt);
-  const pt = (r, a, lift = 0) => { const u = Math.sin(a) * r, v = Math.cos(a) * r; const [px, pz] = S.P(v * ct - lift * st, u); return [px, y0 - v * st + lift * ct + 0.0, pz]; };
+  const pt = (r, a, lift = 0) => { const u = Math.sin(a) * r, v = Math.cos(a) * r; const [px, pz] = S.P(-(v * ct - lift * st), -u); return [px, y0 - v * st + lift * ct + 0.0, pz]; };     // the dial faces the platforms (-X)
   void cx; void cz;
   const N = 48;
   for (let i = 0; i < N; i++) {
     const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
     // flower dial
-    quad(b, pt(0.05, a0, 0.06), pt(R, a0, 0.06), pt(R, a1, 0.06), pt(0.05, a1, 0.06), [i / N, 0], [i / N, 1], [(i + 1) / N, 1], [(i + 1) / N, 0], [0.5, 0.5, 0.5], [0, 0.9, LS.FLOWERS, 0]);
+    quad(b, pt(0.05, a0, 0.06), pt(0.05, a1, 0.06), pt(R, a1, 0.06), pt(R, a0, 0.06), [i / N, 0], [(i + 1) / N, 0], [(i + 1) / N, 1], [i / N, 1], [0.5, 0.5, 0.5], [0, 0.9, LS.FLOWERS, 0]);
     // clipped box hedge border and the lawn bank around
-    quad(b, pt(R, a0, 0.06), pt(R + 0.35, a0, 0.16), pt(R + 0.35, a1, 0.16), pt(R, a1, 0.16 * 0 + 0.06), [0, 0], [0.4, 0], [0.4, 0.4], [0, 0.4], C(0x24401c), [0, 0.95, LS.LAWN, 0]);
+    quad(b, pt(R, a0, 0.06), pt(R, a1, 0.06), pt(R + 0.35, a1, 0.16), pt(R + 0.35, a0, 0.16), [0, 0], [0, 0.4], [0.4, 0.4], [0.4, 0], C(0x24401c), [0, 0.95, LS.LAWN, 0]);
     const g0 = pt(R + 0.35, a0, 0.16), g1 = pt(R + 0.35, a1, 0.16);
-    const o0 = S.P(Math.cos(a0) * 5.6, Math.sin(a0) * 5.6), o1 = S.P(Math.cos(a1) * 5.6, Math.sin(a1) * 5.6);
-    quad(b, g0, [o0[0], S.world.height(o0[0], o0[1]) + 0.04, o0[1]], [o1[0], S.world.height(o1[0], o1[1]) + 0.04, o1[1]], g1, [0, 0], [3, 0], [3, 1], [0, 1], C(0x3d5c26), [0, 0.95, LS.LAWN, 0]);
+    const o0 = S.P(-Math.cos(a0) * 5.6, -Math.sin(a0) * 5.6), o1 = S.P(-Math.cos(a1) * 5.6, -Math.sin(a1) * 5.6);
+    quad(b, g0, g1, [o1[0], S.world.height(o1[0], o1[1]) + 0.04, o1[1]], [o0[0], S.world.height(o0[0], o0[1]) + 0.04, o0[1]], [0, 0], [0, 1], [3, 1], [3, 0], C(0x3d5c26), [0, 0.95, LS.LAWN, 0]);
   }
   // hour marks, hands
-  for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, p = pt(R * 0.86, a, 0.1); b.box(k % 3 ? 0.12 : 0.2, 0.05, k % 3 ? 0.3 : 0.42, T(p[0], p[1], p[2], S.yaw + a + Math.PI / 2, 0, 0), { color: C(0xe8e2d0), surf: LS.PAINT, rough: 0.6 }); }
+  for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, p = pt(R * 0.86, a, 0.1); b.box(k % 3 ? 0.12 : 0.2, 0.05, k % 3 ? 0.3 : 0.42, T(p[0], p[1], p[2], S.yaw + a + Math.PI / 2 + Math.PI, 0, 0), { color: C(0xe8e2d0), surf: LS.PAINT, rough: 0.6 }); }
   const hand = (turn, len, wdt, col) => {
     const a = turn * Math.PI * 2, p0 = pt(-0.3, a, 0.16), p1 = pt(len, a, 0.16);
     b.beam(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], wdt, 0.04, { color: col, surf: LS.METAL, rough: 0.4, metal: 0.6 });

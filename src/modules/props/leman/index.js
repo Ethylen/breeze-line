@@ -1,5 +1,6 @@
 // Léman props: towns, landmarks, harbour, boats, the paddle steamer and the Jet d'Eau.
-// Publishes ctx.shared.props = { group, lighthouse: null, landmarks, buildings, steamer, jet }.
+// Publishes ctx.shared.props = { group, lighthouse: null, landmarks [{ id, name, x, y, z, r, top, topY, yaw, onWater }],
+//   buildings [{ x, z, r, top }] (footprints, absolute top y), steamer { x, z, speed, group } (z is live), jet { mesh, x, z, height } }.
 import * as THREE from 'three';
 import { Builder, GlowBuilder, makeSurfaceMaterial, makeGlowMaterial } from '../kit.js';
 import { makeLemanMaterial } from './material.js';
@@ -14,7 +15,7 @@ export async function createLeman(ctx) {
     ctx, group, seed: CONFIG.seed + 177, updaters: [], glow: new GlowBuilder(), cloth: new Builder({ wind: true }),
     beamAngle: { value: 0 }, keepOut: [],
     solid(name) { let b = solids.get(name); if (!b) { b = new Builder(); b.name = name; solids.set(name, b); } return b; },
-    mat: makeLemanMaterial(ctx),
+    mat: makeLemanMaterial(ctx), clothMat: makeSurfaceMaterial(ctx, { cloth: true }),
   };
   L.P = { ctx, group, cloth: L.cloth, glow: L.glow };          // what ../parts.js addFlag expects
   const part = async (name, fn) => { try { await fn(); } catch (err) { console.error(`[props] ${name} failed`, err); } };
@@ -31,11 +32,11 @@ export async function createLeman(ctx) {
     if (!b.count) continue;
     const mesh = new THREE.Mesh(b.build(), L.mat);
     mesh.name = 'props-' + b.name; mesh.receiveShadow = true;
-    if (b.castShadow && quality.shadows !== false) mesh.castShadow = true;
+    if (/^town-/.test(b.name) && quality.shadows !== false && quality.level > 0) mesh.castShadow = true;
     group.add(mesh);
   }
   if (L.cloth.count) {
-    const mesh = new THREE.Mesh(L.cloth.build(), makeSurfaceMaterial(ctx, { cloth: true }));
+    const mesh = new THREE.Mesh(L.cloth.build(), L.clothMat);
     mesh.name = 'props-cloth';
     group.add(mesh);
   }

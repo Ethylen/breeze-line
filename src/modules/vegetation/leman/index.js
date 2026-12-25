@@ -30,7 +30,7 @@ vec3 coverTint(float type, float dry) {
 vec3 coverAccent(float type, vec2 root, float rnd) {
   if (type < 0.5) return vec3(0.38, 0.33, 0.17);                 // seed heads
   if (type < 1.5) return vec3(0.36, 0.31, 0.15);                 // grass seed tips
-  if (type < 2.5) return vec3(0.27, 0.20, 0.15);                 // reed plumes, purplish tan
+  if (type < 2.5) return vec3(0.150, 0.108, 0.082);              // reed plumes, dull purplish brown
   float k = fract(blNoise(root * 0.06 + 40.0) * 3.0 + rnd * 0.35); // flowers: buttercup, ox-eye daisy, poppy, meadow sage
   return k < 0.36 ? vec3(0.50, 0.40, 0.04) : k < 0.62 ? vec3(0.52, 0.51, 0.45) : k < 0.78 ? vec3(0.44, 0.045, 0.03) : vec3(0.20, 0.15, 0.42);
 }
@@ -107,7 +107,6 @@ export async function createLeman(ctx) {
   stats.buildMs = Math.round(performance.now() - t0);
   console.debug(`[vegetation] léman: ${stats.drawCalls} draw calls, ${Math.round(stats.triangles / 1000)}k triangles, ${layout.trees.length} trees, ${layout.shrubs.length} bushes, ${layout.far.length} far trees, vine segments ${vineyard.samples.segments.join('/')}, built in ${stats.buildMs} ms (shading ${Math.round(tA - t0)}, mask ${Math.round(tB - tA)}, rings ${Math.round(tMask - tB)}, vines ${Math.round(tVines - tMask)})`);
 
-  for (let k = 0; k < 6; k++) console.debug('[vegdebug] kind ' + k + ': ' + layout.trees.filter((t) => t.kind === k && t.z > 500 && t.z < 900).slice(0, 5).map((t) => [t.x, t.y, t.z, t.H].map((v) => v.toFixed(0)).join(',')).join(' | '));
   // Published for the other modules (same keys as on the coast; the coast-only lists are empty):
   //   trees   [{ x, y, z, r, top, topY, kind, H, R }]  y = foot, r = crown radius, top = height above the foot,
   //           topY = absolute top; kind: 0 broadleaf, 1 poplar, 2 fir, 3 willow, 4 fruit tree, 5 plane

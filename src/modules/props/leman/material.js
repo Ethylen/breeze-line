@@ -125,7 +125,7 @@ void lmSurface(float id, vec4 fx, vec2 uv, vec2 wuv, float lod, inout vec3 alb, 
           // the opening
           float win = lmBox(f, w0, w1, aa);
           vec2 q = (f - w0) / (w1 - w0);
-          float lit = step(hC, litP * (shop > 0.5 ? 2.2 : 1.0)) * (door ? 0.0 : 1.0);
+          float lit = step(hC, litP * (shop > 0.5 ? 1.7 : 1.0)) * (door ? 0.0 : 1.0);
           float bars = (1.0 - smoothstep(0.0, 0.03 + aa * 2.0, abs(q.x - 0.5))) + (1.0 - smoothstep(0.0, 0.02 + aa * 2.0, abs(q.y - (city ? 0.74 : 0.5))));
           bars = clamp(bars, 0.0, 1.0) * (1.0 - far) * (shop > 0.5 ? 0.3 : 1.0);
           float reveal = max(smoothstep(0.86, 1.0, q.y), smoothstep(0.84, 1.0, q.x) * 0.7);     // shadow of the lintel / jamb
@@ -137,8 +137,8 @@ void lmSurface(float id, vec4 fx, vec2 uv, vec2 wuv, float lod, inout vec3 alb, 
           col = mix(col, pane, win);
           r = mix(r, door ? 0.6 : 0.07, win * (1.0 - bars));
           vec3 warm = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.74, 0.42), blHash12(cell * 2.3 + seed));
-          float glow = (0.55 + 0.45 * q.y) * mix(1.0, 0.55, curtain) * (shop > 0.5 ? 1.5 : 1.0);
-          e = warm * (2.4 * lit * win * (1.0 - bars * 0.7) * glow * (1.0 - 0.5 * reveal));
+          float glow = (0.55 + 0.45 * q.y) * mix(1.0, 0.55, curtain) * (shop > 0.5 ? 0.8 : 1.0);
+          e = warm * (1.5 * lit * win * (1.0 - bars * 0.7) * glow * (1.0 - 0.5 * reveal));
           // balconette railing (city, some storeys)
           float bal = city && !ground ? step(0.55, blHash11(cell.y * 5.3 + seed * 0.77)) : 0.0;
           float rail = lmBox(f, vec2(w0.x - 0.06, w0.y - 0.02), vec2(w1.x + 0.06, w0.y + 0.27), aa) * bal;
@@ -170,7 +170,7 @@ void lmSurface(float id, vec4 fx, vec2 uv, vec2 wuv, float lod, inout vec3 alb, 
       float bars = clamp(1.0 - smoothstep(0.0, 0.04 + aa * 2.0, abs(q.x - 0.5)), 0.0, 1.0) * (1.0 - far);
       col = mix(col, mix(vec3(0.04, 0.05, 0.06) * (1.0 - 0.6 * smoothstep(0.8, 1.0, q.y)), vec3(0.66), bars * 0.8), win);
       r = mix(r, 0.08, win * (1.0 - bars));
-      e = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.74, 0.42), hC * 3.0) * (2.2 * lit * win * (1.0 - bars * 0.7));
+      e = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.74, 0.42), hC * 3.0) * (1.4 * lit * win * (1.0 - bars * 0.7));
     } else if (style < 3.5) {                                 // gothic bay: buttress, lancet window with tracery
       float ax = abs(f.x - 0.5);
       float butt = smoothstep(0.42, 0.44, ax);
@@ -201,19 +201,20 @@ void lmSurface(float id, vec4 fx, vec2 uv, vec2 wuv, float lod, inout vec3 alb, 
       float bars = clamp((1.0 - smoothstep(0.0, 0.06 + aa * 2.0, abs(q.x - 0.5))) + (1.0 - smoothstep(0.0, 0.04 + aa * 2.0, abs(q.y - 0.6))), 0.0, 1.0) * (1.0 - far);
       col = mix(col, mix(vec3(0.03, 0.035, 0.045), vec3(0.55), bars * 0.7), win);
       r = mix(r, 0.1, win * (1.0 - bars));
-      e = vec3(1.0, 0.6, 0.26) * (2.2 * lit * win * (1.0 - bars * 0.7));
+      e = vec3(1.0, 0.6, 0.26) * (1.4 * lit * win * (1.0 - bars * 0.7));
       if (uv.y < 0.0) col = wall * 0.8;
     } else {                                                  // ship saloon: a row of large windows between slim mullions
       vec2 w0 = vec2(0.12, 0.30), w1 = vec2(0.88, 0.84);
       float win = lmBox(f, w0, w1, aa);
-      col = mix(col, vec3(0.05, 0.06, 0.07), win);
-      r = mix(r, 0.08, win);
-      e = vec3(1.0, 0.68, 0.34) * (2.0 * win * step(hC, litP) * (0.6 + 0.4 * f.y));
+      float mul2 = 0.0;
+      col = mix(col, mix(vec3(0.06, 0.075, 0.09), wall, mul2), win);
+      r = mix(r, 0.06, win * (1.0 - mul2));
+      e = vec3(1.0, 0.66, 0.32) * (0.55 * win * (1.0 - mul2) * step(hC, litP) * (0.6 + 0.4 * f.y));
     }
     float meanK = far;
     alb = mix(col, mix(wall, col, 0.75), meanK * 0.3);
     rough = mix(r, max(r, 0.5), far);
-    emis = e;
+    emis = e * (1.0 - 0.45 * far);
     hgt = h * near;
   } else if (id < 10.5) {                           // slate / zinc
     float cv = uv.y / 0.2, vi = floor(cv), vf = fract(cv);
@@ -243,10 +244,10 @@ void lmSurface(float id, vec4 fx, vec2 uv, vec2 wuv, float lod, inout vec3 alb, 
     float ring = floor(uv.y * 5.0);
     float seg = floor(uv.x * (12.0 + ring * 12.0));
     float hh = blHash12(vec2(seg, ring) + 2.0);
-    vec3 fl = ring < 1.0 ? vec3(0.55, 0.42, 0.03) : mod(ring + seg, 3.0) < 1.0 ? vec3(0.50, 0.03, 0.04) : mod(ring + seg, 3.0) < 2.0 ? vec3(0.60, 0.50, 0.42) : vec3(0.30, 0.06, 0.30);
-    if (ring > 3.5) fl = mod(seg, 2.0) < 1.0 ? vec3(0.55, 0.40, 0.04) : vec3(0.50, 0.04, 0.05);
+    vec3 fl = ring < 1.0 ? vec3(0.75, 0.55, 0.04) : mod(ring + seg, 3.0) < 1.0 ? vec3(0.65, 0.04, 0.05) : mod(ring + seg, 3.0) < 2.0 ? vec3(0.75, 0.66, 0.58) : vec3(0.40, 0.08, 0.42);
+    if (ring > 3.5) fl = mod(seg, 2.0) < 1.0 ? vec3(0.75, 0.52, 0.05) : vec3(0.65, 0.05, 0.06);
     float petals = 0.55 + 0.9 * blNoise(wuv * 28.0) * near + 0.3 * lod;
-    alb = mix(vec3(0.05, 0.12, 0.03), fl * petals, 0.55 + 0.35 * n2 + 0.1 * hh);
+    alb = mix(vec3(0.05, 0.12, 0.03), fl * petals, 0.62 + 0.3 * n2 + 0.08 * hh);
     hgt = n3 * 0.02 * near;
   } else {                                          // lawn
     alb *= 0.75 + 0.3 * n1 + 0.3 * (n3 - 0.5) * near;

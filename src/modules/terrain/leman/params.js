@@ -2,7 +2,7 @@
 // lake on +X, both main tracks inside the exact-height zone, and the per-vertex masks:
 //   aMask  = (signed shore distance, metres outside the double-track ballast strip / station yard, river mouth, station forecourt)
 //   aCover = (urban, vineyard envelope, forest, quay) from world.cover(), 8 bit
-import { smoothstep, clamp } from '../../../core/noise.js';
+import { smoothstep, clamp, fbm2 } from '../../../core/noise.js';
 
 export const PARCEL = { X: 62, Z: 88, SHIFT: 31, GRID: 64, OX: 32, OZ: 16 };   // vineyard parcel grid of world.cover()
 
@@ -85,7 +85,8 @@ export function lemanRoute({ world, heights, parcels }) {
         if (py[v] < -4) continue;
         if (x < b.x0 - 2600 || x > b.x1 + 400 || z < b.z0 - 1500 || z > b.z1 + 1500) {
           // far field: woods on the upper slopes, fields below (a soft rule, nothing is planted or built there)
-          cover[o + 2] = 255 * smoothstep(70, 150, py[v]);
+          const wood = x > b.x1 ? 0.55 + 0.45 * smoothstep(-0.2, 0.3, fbm2(x / 420, z / 420, 3, 8812)) : 0;
+          cover[o + 2] = 255 * Math.max(smoothstep(70, 150, py[v]), wood);
           continue;
         }
         world.cover(x, z, c);
@@ -99,7 +100,10 @@ export function lemanRoute({ world, heights, parcels }) {
           if (nx === lx && nz === lz) env = c.vine;
           else env = world.cover(x + nx - lx, z + nz - lz, c2).vine;
         }
-        cover[o] = 255 * c.urban; cover[o + 1] = 255 * env; cover[o + 2] = 255 * c.forest; cover[o + 3] = 255 * c.quay;
+        let forest = c.forest;
+        // the far bank (Cologny, the Savoy shore): parks and woods between the houses rather than open meadow
+        if (x > heights.farShoreX(z) + 25) forest = Math.max(forest, (0.45 + 0.5 * smoothstep(-0.25, 0.3, fbm2(x / 260, z / 260, 3, 8811))) * (1 - c.urban));
+        cover[o] = 255 * c.urban; cover[o + 1] = 255 * env; cover[o + 2] = 255 * forest; cover[o + 3] = 255 * c.quay;
       }
       return { mask, extra: { name: 'aCover', array: cover, itemSize: 4, normalized: true } };
     },

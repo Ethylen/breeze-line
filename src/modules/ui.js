@@ -1,8 +1,11 @@
-// UI module: title card, ride HUD, station captions, end card, settings.
+// UI module: title card with the destination picker, ride HUD, station and place captions, end card, settings.
 // Pure DOM inside #ui (styles: css/style.css). Nothing here touches the 3D scene.
+// Every text that depends on the ride comes from ctx.route (src/core/route.js) and src/ui/texts.js.
 //
 // Reads (all optional): ctx.shared.director { modes: [{id, label}], mode }, ctx.shared.audio { setMusic(on), setRadio(on), levels, setLevel(kind, v) }.
 // Publishes ctx.shared.ui (see the end of create()).
+
+import { routeText, kmLabel } from '../ui/texts.js';
 
 const HIDE_AFTER = 3600;        // ms without interaction before the ride HUD fades out
 const FIRST_HIDE_AFTER = 7500;  // the first reveal lasts longer so the controls can be discovered
@@ -48,6 +51,23 @@ export async function create(ctx) {
   const stationA = world?.stations?.[0]?.name || 'Baie des Pins';
   const stationB = world?.stations?.[1]?.name || 'Cap Soleil';
   const arriveAt = CONFIG?.ride?.arriveAt ?? 60;
+
+  // ---- the ride that is loaded, and the others on offer -------------------------------------------
+  const route = ctx.route || app.route || null;
+  const routeId = ctx.routeId || route?.id || 'coast';
+  const text = routeText(routeId);
+  const tagline = route?.tagline || 'A one-minute ride along the coast at sunset';
+  const routeList = Object.values(app.routes || {}).filter((r) => r && r.id && r.from && r.to);
+  try { document.title = text.documentTitle; } catch { /* ignore */ }
+  /** The destination picker: one option per ride, the loaded one marked. Empty when there is only one ride. */
+  const destHtml = (label, compact) => (routeList.length < 2 ? '' : `
+    <div class="bl-dest${compact ? ' bl-dest--compact' : ''}" role="group" aria-label="${label}">${routeList.map((r) => `
+      <button type="button" class="bl-dest-opt" data-dest="${esc(r.id)}" aria-pressed="${r.id === routeId}"${r.id === routeId ? ' aria-current="true"' : ''}>
+        <span class="bl-dest-label">${esc(r.label || r.id)}</span>
+        <span class="bl-dest-line">${esc(r.from)}<i aria-hidden="true">→</i><span class="bl-vh"> to </span>${esc(r.to)}</span>${!compact && r.blurb ? `
+        <span class="bl-dest-blurb">${esc(r.blurb)}</span>` : ''}
+      </button>`).join('')}
+    </div>`);
   const modes = (director()?.modes || []).filter((m) => m && m.id).slice(0, 9);
   const finePointer = !!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
 
@@ -64,9 +84,9 @@ export async function create(ctx) {
       <div class="bl-stage-head">
         <p class="bl-kicker">${esc(stationA)} <span class="bl-kicker-rule" aria-hidden="true"></span> ${esc(stationB)}</p>
         <h1 class="bl-wordmark">Breeze Line</h1>
-        <p class="bl-sub">A one-minute ride along the coast at sunset</p>
+        <p class="bl-sub">${esc(tagline)}</p>
       </div>
-      <div class="bl-stage-foot">
+      <div class="bl-stage-foot">${destHtml('Destination', false)}
         <button type="button" class="bl-cta" data-act="begin"><span>Begin the ride</span>${ICON.arrow}</button>
         <p class="bl-hint">Best with sound<i aria-hidden="true">·</i>Switch cameras at any time<span class="bl-keys"><i aria-hidden="true">·</i>Space to begin</span></p>
         <p class="bl-rotate">${ICON.rotate}<span>Turn your phone sideways for a wider view</span></p>
@@ -117,12 +137,13 @@ export async function create(ctx) {
   const end = el('section.bl-end.bl-layer', { 'aria-label': `Arrived at ${stationB}` }, `
     <div class="bl-stage">
       <div class="bl-stage-head">
-        <p class="bl-kicker"><span class="bl-kicker-rule" aria-hidden="true"></span>Terminus<span class="bl-kicker-rule" aria-hidden="true"></span></p>
+        <p class="bl-kicker"><span class="bl-kicker-rule" aria-hidden="true"></span>${esc(text.endKicker)}<span class="bl-kicker-rule" aria-hidden="true"></span></p>
         <h2 class="bl-end-name">${esc(stationB)}</h2>
-        <p class="bl-sub">One minute, one sunset. The breeze carries on.</p>
+        <p class="bl-sub">${esc(text.endLine)}</p>
       </div>
       <div class="bl-stage-foot">
         <button type="button" class="bl-cta" data-act="replay">${ICON.replay}<span>Ride again</span></button>
+        ${routeList.length > 1 ? `<p class="bl-end-views bl-end-dest">Or take another line</p>${destHtml('Destination for the next ride', true)}` : ''}
         ${modes.length ? `<p class="bl-end-views">Choose your view</p>${camsHtml('Camera for the next ride')}` : ''}
       </div>
     </div>`);
@@ -301,6 +322,23 @@ export async function create(ctx) {
     } catch { say('Please reload the page to apply the new quality'); }
   }
 
+  // ---- destination --------------------------------------------------------------------------------
+  // The page is built for one ride: choosing the other one stores the choice and reloads (app.setRoute).
+  let leaving = false;
+  function chooseRoute(id) {
+    if (leaving || id === routeId || !routeList.some((r) => r.id === id)) return;
+    leaving = true;
+    for (const b of root.querySelectorAll('[data-dest]')) b.setAttribute('aria-pressed', String(b.dataset.dest === id));
+    const r = routeList.find((x) => x.id === id);
+    say(`${esc(r.from)} <i aria-hidden="true">→</i> ${esc(r.to)}`, 8000);
+    try {
+      if (typeof app.setRoute === 'function') app.setRoute(id);
+      else { localStorage.setItem('bl.route', id); const u = new URL(location.href); u.searchParams.delete('route'); location.assign(u.href); }
+    } catch { leaving = false; say('Please reload the page to change destination'); }
+    // if the page is still here after a while (navigation refused), let the visitor try again
+    setTimeout(() => { leaving = false; }, 4000);
+  }
+
   // ---- letterbox -------------------------------------------------------------------------------
   let bars = false;
   function setBars(yes) { bars = !!yes; on(root, 'has-bars', bars); barsRow.setAttribute('aria-pressed', String(bars)); }
@@ -362,6 +400,7 @@ export async function create(ctx) {
     if (!b || !root.contains(b)) return;
     if (b.dataset.cam) { setCamera(b.dataset.cam); wake(); return; }
     if (b.dataset.q) { chooseQuality(b.dataset.q); return; }
+    if (b.dataset.dest) { chooseRoute(b.dataset.dest); return; }
     switch (b.dataset.act) {
       case 'begin': begin(); break;
       case 'replay': replay(); break;
@@ -424,12 +463,41 @@ export async function create(ctx) {
   app.on('quality', (tier) => { choice = TIERS.includes(tier) ? tier : 'auto'; syncQuality(); });
 
   // ---- captions ----------------------------------------------------------------------------------
+  // Places along the line (world.chapters, Léman only): a small location title as the train enters each stretch,
+  // "km 11,5 / Morges". The first and last chapters are the two stations, which have their own captions.
+  const places = [];
+  try {
+    const chapters = world?.chapters || [], track = world?.track, ride = ctx.ride;
+    if (chapters.length > 2 && track?.sAtZ && ride?.stateAt) {
+      const probe = {}, departAt = CONFIG?.ride?.departAt ?? 3;
+      const timeAtZ = (z) => {
+        const sT = track.sAtZ(z);
+        let a = departAt, b = arriveAt;
+        for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (ride.stateAt(m, probe).s < sT) a = m; else b = m; }
+        return (a + b) / 2;
+      };
+      for (let i = 1; i < chapters.length - 1; i++) {
+        const c = chapters[i];
+        if (!c || !c.name || !Number.isFinite(c.z0)) continue;
+        const t0 = timeAtZ(c.z0) + 0.25;
+        places.push({ key: `place${i}`, t0, t1: t0 + 3.8, name: c.name, kicker: Number.isFinite(c.km) ? kmLabel(c.km) : '' });
+      }
+      for (let i = 0; i < places.length; i++) {
+        const p = places[i], next = places[i + 1];
+        if (next) p.t1 = Math.min(p.t1, next.t0 - 1.1);            // let one title fade before the next
+      }
+      for (let i = places.length - 1; i >= 0; i--) { const p = places[i]; if (p.t0 < 8 || p.t1 > 52.4 || p.t1 - p.t0 < 1.6) places.splice(i, 1); }
+    }
+  } catch (err) { console.warn('[ui] place captions unavailable', err); places.length = 0; }
+
   let captionKey = null;
   function showCaption(key) {
     if (key === captionKey) return;
     captionKey = key;
     if (key === 'depart') { captionKicker.textContent = 'Departing'; captionName.textContent = stationA; }
     else if (key === 'arrive') { captionKicker.textContent = 'Arriving at'; captionName.textContent = stationB; }
+    else if (key) { const p = places.find((x) => x.key === key); if (p) { captionKicker.textContent = p.kicker; captionName.textContent = p.name; } }
+    if (key) on(caption, 'bl-caption--place', key !== 'depart' && key !== 'arrive');   // (kept while fading out)
     show(caption, !!key);
   }
 
@@ -446,6 +514,8 @@ export async function create(ctx) {
     toast: (text, ms) => say(esc(text), ms),
     setLetterbox: setBars,
     get letterbox() { return bars; },
+    /** Place captions of this ride: [{ key, t0, t1, name, kicker }] (empty on the coast). */
+    places,
   };
 
   // ============================================================================================
@@ -475,7 +545,9 @@ export async function create(ctx) {
         runnerEl.style.transform = `translateX(${p * 100}%)`;
       }
 
-      showCaption(t > 0.8 && t < 7 ? 'depart' : t > 53.5 && t < 62.5 ? 'arrive' : null);
+      let cap = t > 0.8 && t < 7 ? 'depart' : t > 53.5 && t < 62.5 ? 'arrive' : null;
+      if (!cap) for (let i = 0; i < places.length; i++) { const pl = places[i]; if (t >= pl.t0 && t < pl.t1) { cap = pl.key; break; } }
+      showCaption(cap);
 
       const mode = ctx.shared.director?.mode;
       if (mode && mode !== shownCam) syncCamera(mode);

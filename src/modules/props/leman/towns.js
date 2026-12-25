@@ -8,7 +8,7 @@ import { addBuilding } from './buildings.js';
 const CITY_WALLS = [0xe3d6ba, 0xd6c9ae, 0xcbc3b2, 0xe0cda2, 0xd5bfa6, 0xc6bfae, 0xe6dcc6, 0xd9c7b4, 0xbfc0b8, 0xdcc49c].map((h) => C(h));
 const HOUSE_WALLS = [0xece0c4, 0xe6d0ae, 0xe2c68a, 0xdad3c2, 0xdfc0a0, 0xe9e2d0, 0xd8c6a4, 0xcfd2c6, 0xe8cfa0].map((h) => C(h));
 const TOWN_WALLS = [0xe8dcc2, 0xe3c98e, 0xdcb694, 0xd6d0c0, 0xc9d0c2, 0xe6c3a4, 0xdbc7a0, 0xc8b8a0, 0xead9b6].map((h) => C(h));
-const TILE = [0x8c4a33, 0x7c4233, 0x9a5a3c, 0x6f3d30, 0x84503a, 0xa0603f].map((h) => C(h));
+const TILE = [0x7d4a38, 0x6f4236, 0x86553e, 0x643c32, 0x76503e, 0x8a5a42].map((h) => C(h, 0.82));
 const SLATE = [0x565c66, 0x4a4f58, 0x6a6f74, 0x5a5650].map((h) => C(h));
 
 const rectOut = (x, z, r, m) => Math.max(r.x0 - m - x, x - r.x1 - m, r.z0 - m - z, z - r.z1 - m);   // > 0 outside the rectangle grown by m
@@ -68,10 +68,17 @@ export function buildTowns(L, parts) {
 
   function put(b, o, town, rng, minStoreys) {
     // fit under the sun limit and the view cap by dropping storeys
-    const roofH = o.roof === 'mansard' ? 3.6 : o.roof === 'flat' ? 0.4 : (o.roofH ?? Math.min(o.w, o.d) * 0.42);
+    let roofH = o.roof === 'mansard' ? 3.6 : o.roof === 'flat' ? 0.4 : (o.roofH ?? Math.min(o.w, o.d) * 0.42);
     const cap = Math.min(o.cap, viewCap(o.x, o.z, town, rng));
+    const want = o.storeys;
     while (o.storeys >= minStoreys && o.yBase + o.storeys * o.storeyH + 0.35 + roofH > cap) o.storeys--;
-    if (o.storeys < minStoreys) return false;
+    if (o.storeys < minStoreys) {
+      // under a height limit (the sun's path to the platforms, the view of the lake): a low building with a
+      // shallow tiled roof instead: workshops, sheds, the roofs below the station terrace
+      o.storeys = Math.min(want, 2); o.style = FS.HOUSE; o.bay = 2.9; o.roof = 'hip'; o.roofH = roofH = 1.7; o.hip = 0.6; o.eaves = 0.5; o.chimneys = Math.min(o.chimneys || 0, 1);
+      while (o.storeys >= 1 && o.yBase + o.storeys * o.storeyH + 0.35 + roofH > cap) o.storeys--;
+      if (o.storeys < 1) return false;
+    }
     const top = addBuilding(b, o);
     list.push({ x: o.x, z: o.z, r: Math.hypot(o.w, o.d) / 2, top });
     return true;
@@ -85,7 +92,7 @@ export function buildTowns(L, parts) {
     if (kind === 'city') {
       const far = town.id === 'rivegauche';
       const yaw = far ? -0.62 : 0;
-      t.view = town.id === 'lausanne' ? { slope: 0.045, lift: 6, except: 0.12 } : town.id === 'geneve' ? { slope: 0.0, lift: 7.5, except: 0.2 } : null;
+      t.view = town.id === 'lausanne' ? { slope: 0.012, lift: 3.0, except: 0.1 } : town.id === 'geneve' ? { slope: 0.0, lift: 7.5, except: 0.2 } : null;
       const BL = 56, BW = 34, ST = 11, dep = 11.5;                 // block length (along), width (across), street, building depth
       const c = Math.cos(yaw), s = Math.sin(yaw);
       const nA = Math.ceil((town.rx + town.rz) / (BW + ST)), nL = Math.ceil((town.rx + town.rz) / (BL + ST));
@@ -100,8 +107,8 @@ export function buildTowns(L, parts) {
         const tx = track.xAtZ(Math.max(-880, Math.min(1880, bz)));
         const dTrack = Math.abs(bx - tx);
         const front = far ? world.shoreDist(bx, bz) < 75 : false;
-        const detail = far ? front : (dTrack < 170 || (bx > tx && dTrack < 300));
-        if (low && !detail && r1 < 0.45) continue;
+        const detail = far ? front && !low : low ? (dTrack < 90 || (bx > tx && dTrack < 150)) : (dTrack < 170 || (bx > tx && dTrack < 300));
+        if (low && !detail && r1 < 0.5) continue;
         if (!detail && e > 0.6 && r1 < (e - 0.6) * 1.6) continue;  // thins out towards the edge
         const baseSt = far ? 5 : 4 + (r2 < 0.55 ? 1 : 0) + (r2 < 0.12 ? 1 : 0) - (e > 0.8 ? 1 : 0);
         const mans = r3 < 0.72;
@@ -121,13 +128,13 @@ export function buildTowns(L, parts) {
             put(b, {
               x: wx, z: wz, w: dep, d: len, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
               storeys: baseSt + (q < 0.25 ? -1 : q > 0.85 ? 1 : 0), storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd,
-              lit: far ? 0.3 : 0.17, roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4,
-              chimneys: detail ? 2 + ((q * 10) | 0) % 2 : 0, rng,
+              lit: far ? 0.1 : 0.08, roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4,
+              chimneys: detail ? (low ? 1 : 2 + ((q * 10) | 0) % 2) : 0, rng,
             }, t, rng, 2);
           }
         }
         // the two ends of the block
-        if (detail) for (const end of [-1, 1]) {
+        if (detail || !low) for (const end of [-1, 1]) {
           const wEnd = BW - 2 * dep;
           const px = lx, pz = lz + end * (BL / 2 - dep / 2);
           const wx = town.x + px * c + pz * s, wz = town.z - px * s + pz * c;
@@ -136,8 +143,8 @@ export function buildTowns(L, parts) {
           if (!st) continue;
           put(b, {
             x: wx, z: wz, w: wEnd, d: dep, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
-            storeys: baseSt, storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd, lit: 0.17,
-            roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4, chimneys: 1, rng, skipWalls: 2 | 8,
+            storeys: baseSt, storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd, lit: 0.08,
+            roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4, chimneys: detail ? 1 : 0, rng, skipWalls: 2 | 8,
           }, t, rng, 2);
         }
       }
@@ -164,7 +171,7 @@ export function buildTowns(L, parts) {
           if (!st || st.urban < 0.25 + 0.5 * q) continue;
           put(b, {
             x: wx, z: wz, w: depth, d: len, yaw: rowYaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
-            storeys: 3 + (q > 0.6 ? 1 : 0) - (q < 0.15 ? 1 : 0), storeyH: 2.85, bay: 2.3, wall: wallC, style: FS.HOUSE, seed: sd, lit: 0.3,
+            storeys: 3 + (q > 0.6 ? 1 : 0) - (q < 0.15 ? 1 : 0), storeyH: 2.85, bay: 2.3, wall: wallC, style: FS.HOUSE, seed: sd, lit: 0.14,
             roof: 'gable', roofCol: tile, roofH: depth * (0.40 + 0.1 * rng()), eaves: 0.45, chimneys: 1, rng, across: len < depth,
           }, t, rng, 2);
         }
@@ -186,7 +193,7 @@ export function buildTowns(L, parts) {
         const gable = rng() < 0.35;
         put(b, {
           x, z, w, d, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
-          storeys: 2 + (q < 0.2 && !hamlet ? 1 : 0), storeyH: 2.75, bay: 2.4, wall: wallC, style: FS.HOUSE, seed: sd, lit: 0.34,
+          storeys: 2 + (q < 0.2 && !hamlet ? 1 : 0), storeyH: 2.75, bay: 2.4, wall: wallC, style: FS.HOUSE, seed: sd, lit: 0.15,
           roof: gable ? 'gable' : 'hip', hip: 0.75, roofCol: tile, roofH: w * (0.40 + 0.08 * rng()), eaves: 0.7, chimneys: 1, rng,
         }, t, rng, 1);
       }

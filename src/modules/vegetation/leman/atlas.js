@@ -109,34 +109,47 @@ function paintVineRow(g, t, rng) {
     line(g, x, y, x - 0.11, y + 0.02, t * 1.6, px(0.4, 1, 0.7));
     line(g, x, y, x + 0.11, y + 0.02, t * 1.6, px(0.4, 1, 0.7));
   }
-  const ragTop = (x) => 0.9 + 0.035 * Math.sin(x * 23 + 1) + 0.03 * Math.sin(x * 61);
-  const ragBot = (x) => 0.30 + 0.05 * Math.sin(x * 17 + 2) + 0.04 * Math.sin(x * 43);
+  // the trimmed wall is never a clean box: the top is ragged where shoots outgrew the last wire, the
+  // underside lifts over the stocks (leaves are pulled off around the grapes)
+  const ph = rng() * 9;
+  const ragTop = (x) => 0.86 + 0.04 * Math.sin(x * 19 + ph) + 0.03 * Math.sin(x * 47 + ph * 2) + 0.02 * Math.sin(x * 113 + ph);
+  const ragBot = (x) => 0.31 + 0.05 * Math.sin(x * 15 + ph + 2) + 0.04 * Math.sin(x * 39 + ph) + 0.02 * Math.sin(x * 91);
   for (let L = 0; L < 3; L++) {
     const lay = LAYERS[L];
-    const n = L === 0 ? 520 : 400;
+    const n = L === 0 ? 900 : L === 1 ? 620 : 380;
     for (let i = 0; i < n; i++) {
       const x = rng() * 1.1 - 0.05;
-      const y0 = ragBot(x) + (L === 2 ? 0.05 : 0), y1 = ragTop(x) - (L === 2 ? 0.02 : 0);
-      const y = y0 + (y1 - y0) * rng();
-      const v = (lay.v[0] + (lay.v[1] - lay.v[0]) * rng()) * (0.8 + 0.2 * (y - 0.3) / 0.6);
-      const s = 0.8 + rng() * 0.5;
+      const y0 = ragBot(x) + (L === 2 ? 0.07 : L === 1 ? 0.03 : 0), y1 = ragTop(x) - (L === 0 ? 0.03 : 0);
+      // the bright outer leaves gather towards the top, where the light reaches
+      const y = y0 + (y1 - y0) * (L === 2 ? Math.sqrt(rng()) : rng());
+      const f = (y - 0.3) / 0.6;
+      const v = (lay.v[0] + (lay.v[1] - lay.v[0]) * rng()) * (0.72 + 0.28 * f);
+      const sc = (L === 0 ? 1.15 : 0.75) + rng() * 0.45;
       // vine leaves are broad; the tile is about twice as wide (4 m) as it is tall (1.9 m)
-      leaf(g, x, y, 0.016 * s, 0.031 * s, (rng() - 0.5) * 0.9, px(v, 0, lay.ao * (0.55 + 0.45 * Math.min(1, (y - 0.25) / 0.4))));
+      leaf(g, x, y, 0.0125 * sc, 0.025 * sc, (rng() - 0.5) * 1.2, px(v, 0, lay.ao * (0.5 + 0.5 * Math.min(1, (y - 0.25) / 0.4))));
     }
   }
-  // free shoots above the top wire
-  for (let i = 0; i < 16; i++) {
-    const x = 0.03 + rng() * 0.94, h = 0.03 + rng() * 0.06, y = ragTop(x) - 0.02;
-    line(g, x, y, x + (rng() - 0.5) * 0.02, Math.min(0.985, y + h), t * 1.2, px(0.6, 0.15, 1));
-    leaf(g, x + (rng() - 0.5) * 0.02, Math.min(0.975, y + h * 0.8), 0.014, 0.024, rng() * 3, px(0.75 + rng() * 0.25, 0, 1));
+  // free shoots above the top wire, some of them long and leaning
+  for (let i = 0; i < 26; i++) {
+    const x = 0.03 + rng() * 0.94, h = 0.03 + rng() * rng() * 0.11, y = ragTop(x) - 0.03, lean = (rng() - 0.5) * 0.035;
+    const yt = Math.min(0.985, y + h);
+    line(g, x, y, x + lean, yt, t * 1.2, px(0.6, 0.15, 1));
+    for (let k = 0; k < 3; k++) {
+      const u = 0.35 + 0.3 * k;
+      leaf(g, x + lean * u + (rng() - 0.5) * 0.012, y + (yt - y) * u, 0.010, 0.019, rng() * 3, px(0.7 + rng() * 0.3, 0, 1));
+    }
   }
-  // a few gaps in the foliage wall
+  // gaps in the foliage wall (missing plants, the windows the pickers open around the grapes)
   g.save();
   g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 5; i++) {
-    const x = rng(), y = 0.36 + rng() * 0.3;
-    g.fillStyle = 'rgba(0,0,0,1)';
-    g.beginPath(); g.ellipse(x, y, 0.012 + rng() * 0.014, 0.03 + rng() * 0.04, rng() * 3, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(0,0,0,1)';
+  for (let i = 0; i < 9; i++) {
+    const x = rng(), y = 0.33 + rng() * 0.22;
+    g.beginPath(); g.ellipse(x, y, 0.010 + rng() * 0.016, 0.025 + rng() * 0.04, rng() * 3, 0, TAU); g.fill();
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = rng(), y = 0.55 + rng() * 0.3;
+    g.beginPath(); g.ellipse(x, y, 0.006 + rng() * 0.008, 0.02 + rng() * 0.03, rng() * 3, 0, TAU); g.fill();
   }
   g.restore();
 }

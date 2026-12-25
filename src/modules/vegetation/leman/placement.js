@@ -44,6 +44,36 @@ export function createLemanPlacement(ctx) {
   const br = world.bridge;
   const bridgeZ0 = br ? track.pointAt(br.s0, _t).z : 1e9, bridgeZ1 = br ? track.pointAt(br.s1, _t).z : -1e9;
 
+  // ---- views to keep open ------------------------------------------------------------------------------------
+  // The two locked-off beauty shots of the ride look ACROSS the land from the Jura side: the viaduct over the
+  // Aubonne seen from the slope above the pond (the camera stands 90-130 m from the line, 40-75 m before the
+  // bridge), and Nyon castle seen across the line from the meadow. Nothing tall may grow in those sight lines,
+  // wherever exactly the director puts the camera; the woods on either side frame the picture.
+  const bridgeMidZ = br ? track.pointAt(br.midS, _t).z : 1e9;
+  const castle = world.poi?.nyonCastle;
+  /** 0 outside, 1 inside a view corridor (soft edge over ~10 m). */
+  function viewCorridor(x, z) {
+    let v = 0;
+    if (br) {
+      const d = trackX(z) - x;                                       // metres on the Jura side of the line
+      if (d > -12 && d < 165) {
+        const k = clamp(d / 110, 0, 1);
+        const za = (bridgeZ0 - 26) + ((bridgeMidZ - 92) - (bridgeZ0 - 26)) * k, zb = (bridgeZ1 + 30) + ((bridgeMidZ - 22) - (bridgeZ1 + 30)) * k;
+        v = Math.max(v, smoothstep(za - 10, za, z) * (1 - smoothstep(zb, zb + 10, z)) * (1 - smoothstep(150, 165, d)));
+      }
+    }
+    if (castle) {
+      // from 40-64 m on the Jura side, 0-40 m beyond the castle's z, to the castle
+      const d = trackX(z) - x;
+      if (d > -Math.abs(castle.x - trackX(castle.z)) - 10 && d < 82) {
+        const k = clamp((d + 20) / 80, 0, 1);
+        const za = castle.z - 34 + 26 * k, zb = castle.z + 34 + 16 * k;
+        v = Math.max(v, smoothstep(za - 10, za, z) * (1 - smoothstep(zb, zb + 10, z)) * (1 - smoothstep(70, 82, d)));
+      }
+    }
+    return v;
+  }
+
   const rectDist = (x, z, r) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
   // keep-out discs: the landmarks props builds (+ the harbour basin edge)
   const discs = [];
@@ -179,7 +209,9 @@ export function createLemanPlacement(ctx) {
     const rng = makeRng(ctx.CONFIG.seed ^ 0x1e3a17);
     const s = {};
     const countScale = Math.max(0.55, Math.sqrt(quality.density));
-    const NEAR = 118;                                         // real geometry within this distance of the line
+    const NEAR = 118;
+    // props builds houses where cover.urban > ~0.2 (and loads after us): near trees and hedges stop short of that
+    const URBAN_MAX = 0.19;                                         // real geometry within this distance of the line
     // The sun is on the -X side: plants there throw long shadows across the line; on the lake side only close ones matter.
     const casts = (st, sunRange, lakeRange) => st.trackDist < (st.lat < 0 ? sunRange : lakeRange);
     const trees = [], shrubs = [];
@@ -188,7 +220,7 @@ export function createLemanPlacement(ctx) {
       // [height, crown radius]
       if (kind === KIND.POPLAR) return [19 + r * 7, 1.9 + r * 0.6];
       if (kind === KIND.FIR) return [14 + r * 9, 3.0 + r * 1.2];
-      if (kind === KIND.WILLOW) return [7.5 + r * 3, 4.2 + r * 1.4];
+      if (kind === KIND.WILLOW) return [9.5 + r * 3.5, 3.5 + r * 1.1];
       if (kind === KIND.FRUIT) return [3.6 + r * 1.6, 2.0 + r * 0.7];
       if (kind === KIND.PLANE) return [8.2 + r * 1.6, 3.4 + r * 0.6];
       return [10.5 + r * 6.5, 4.0 + r * 2.2];
@@ -197,8 +229,9 @@ export function createLemanPlacement(ctx) {
     function plant(x, z, kind, r, opt = {}) {
       site(x, z, s);
       if (s.h < 0.9 || s.fd < (opt.fd ?? 6) || s.station < 6 || s.poi < 0 || s.bridge || s.slope > 0.8 || s.inlet > 0.02) return false;
+      if (viewCorridor(x, z) > 0.5) return false;
       if (!opt.vineOk && s.vine > 0.25) return false;
-      if (!opt.urbanOk && s.urban > 0.5) return false;
+      if (!opt.urbanOk && s.urban > URBAN_MAX) return false;
       let [H, R] = sizeOf(kind, r);
       if (opt.scale) { H *= opt.scale; R *= opt.scale; }
       const y = groundY(x, z, s.trackDist) - 0.2;
@@ -253,7 +286,7 @@ export function createLemanPlacement(ctx) {
         if (!orchardAt(x, zz, s)) continue;
         if (r < 0.1) continue;                                     // a missing tree here and there
         if (s.trackDist < NEAR) plant(x, zz, KIND.FRUIT, r);
-        else if (s.h > 1 && s.poi > 0) farTrees.push({ x, z: zz, y: s.h - 0.15, size: 4.2 + r * 1.8, kind: 0, rnd: rng(), dry: 0.25 + 0.3 * rng() });
+        else if (s.h > 1 && s.poi > 0 && viewCorridor(x, zz) < 0.5) farTrees.push({ x, z: zz, y: s.h - 0.15, size: 4.2 + r * 1.8, kind: 0, rnd: rng(), dry: 0.25 + 0.3 * rng() });
       }
     }
 
@@ -263,21 +296,21 @@ export function createLemanPlacement(ctx) {
       const z = -330 + rng() * 1830, lat = (rng() * 2 - 1) * NEAR, r1 = rng(), r2 = rng(), r3 = rng();
       const x = trackX(z) + lat;
       site(x, z, s);
-      if (s.h < 0.9 || s.fd < 6 || s.vine > 0.25 || s.urban > 0.5 || s.trackDist > NEAR) continue;
+      if (s.h < 0.9 || s.fd < 6 || s.vine > 0.25 || s.urban > URBAN_MAX || s.trackDist > NEAR) continue;
       const clump = vnoise2(x / 38, z / 38, 5501), fine = vnoise2(x / 11, z / 11, 5502);
       const lake = s.lat > 0;
       let d = 0, kind = KIND.BROADLEAF;
       // woods (Coppet, the Aubonne gully): thinner on the lake side, with glades
       const dWood = s.forest > 0.35 ? (lake ? 0.3 * smoothstep(0.35, 0.6, fine) : 0.8) : 0;
       // open land: loose groups, single trees in the meadows, garden trees on the edge of the villages
-      const dOpen = s.meadow * (0.012 + 0.11 * smoothstep(0.66, 0.82, clump)) * (lake ? 0.6 : 1) + 0.06 * smoothstep(0.1, 0.3, s.urban);
+      const dOpen = s.meadow * (0.012 + 0.11 * smoothstep(0.66, 0.82, clump)) * (lake ? 0.6 : 1) + 0.09 * smoothstep(0.03, 0.14, s.urban);
       // willows and alders by the water
       const dShore = (s.u > 9 && s.u < 26 && s.quay < 0.2 && s.h < 4.5) ? 0.22 * smoothstep(0.5, 0.7, clump) + 0.03 : 0;
       d = Math.max(dWood, dOpen, dShore);
       if (r1 > d) continue;
       if (dShore >= d) kind = r2 < 0.7 ? KIND.WILLOW : KIND.BROADLEAF;
       else if (dWood >= d) kind = r2 < 0.14 ? KIND.FIR : r2 < 0.2 ? KIND.POPLAR : KIND.BROADLEAF;
-      else kind = s.urban > 0.1 && r2 < 0.35 ? KIND.FRUIT : r2 < 0.06 ? KIND.FIR : KIND.BROADLEAF;
+      else kind = s.urban > 0.05 && r2 < 0.35 ? KIND.FRUIT : r2 < 0.06 ? KIND.FIR : KIND.BROADLEAF;
       plant(x, z, kind, r3);
     }
 
@@ -287,11 +320,11 @@ export function createLemanPlacement(ctx) {
       const z = -330 + rng() * 1830, lat = (rng() * 2 - 1) * 95, r1 = rng(), r3 = rng(), r4 = rng(), r5 = rng();
       const x = trackX(z) + lat;
       site(x, z, s);
-      if (s.h < 1.0 || s.fd < 3.2 || s.station < 3 || s.poi < 0 || s.bridge || s.vine > 0.2 || s.urban > 0.5 || s.slope > 0.9 || s.inlet > 0.02) continue;
+      if (s.h < 1.0 || s.fd < 3.2 || s.station < 3 || s.poi < 0 || s.bridge || s.vine > 0.2 || s.urban > URBAN_MAX || s.slope > 0.9 || s.inlet > 0.02) continue;
       const clump = vnoise2(x / 21, z / 21, 5601);
       const verge = (1 - smoothstep(4, 15, s.fd)) * 0.10 * smoothstep(0.5, 0.75, clump);            // bramble and hazel on the railway bank
       const edge = s.forest > 0.2 ? 0.25 : 0;
-      const garden = 0.12 * smoothstep(0.08, 0.3, s.urban);
+      const garden = 0.14 * smoothstep(0.03, 0.14, s.urban);
       const shoreScrub = (s.u > 8 && s.u < 22 && s.quay < 0.2) ? 0.08 * smoothstep(0.45, 0.7, clump) : 0;
       const d = Math.max(verge, edge, garden, shoreScrub, 0.012 * s.meadow);
       if (r1 > d) continue;
@@ -299,6 +332,7 @@ export function createLemanPlacement(ctx) {
       const y = groundY(x, z, s.trackDist);
       const lim = maxTop(x, z, s) - y;
       if (h > lim) { if (lim < 0.6) continue; h = lim; }
+      if (viewCorridor(x, z) > 0.5) h = Math.min(h, 1.1);
       if (!free(x, z, w * 0.35)) continue;
       occupy(x, z, w * 0.35);
       shrubs.push({ x, z, y: y - 0.1 * h, w, h, yaw: r5 * TAU, species: 0, rnd: rng(), dry: clamp(clump + (rng() - 0.5) * 0.4, 0, 1), caster: casts(s, 40, 14) && h > 0.8 });
@@ -321,6 +355,7 @@ export function createLemanPlacement(ctx) {
       if (td < NEAR) continue;                                   // the near zone has real geometry
       world.cover(x, z, _c);
       if (_c.vine > 0.2 || _c.urban > 0.62) continue;
+      if (td < 240 && viewCorridor(x, z) > 0.5) continue;
       let lm = 1e3;
       for (const d of discs) lm = Math.min(lm, Math.hypot(x - d[0], z - d[1]) - d[2]);
       if (lm < 2) continue;
@@ -356,5 +391,5 @@ export function createLemanPlacement(ctx) {
     return { palms: [], pines: [], agaves: [], trees, shrubs, far };
   }
 
-  return { site, buildMask, layout, heightFast, trackX, railY, maxTop, frameAt };
+  return { site, buildMask, layout, heightFast, trackX, railY, maxTop, frameAt, viewCorridor };
 }

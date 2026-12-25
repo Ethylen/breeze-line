@@ -35,6 +35,8 @@ export function publish({ ctx, lm, panorama, worldMap }) {
     const out = [];
     const tr = world.track, rz = world.rideZ || { z0: -200, z1: 1450 };
     for (let z = rz.z0; z <= rz.z1; z += 10) {
+      const sAt = tr.sAtZ(z);
+      if (world.bridge && sAt > world.bridge.s0 - 4 && sAt < world.bridge.s1 + 4) continue;   // the deck is high above the shaded river
       const vis = worldMap.sunVisibilityAt(tr.xAtZ(z) - 1.6, z);
       if (vis < 0.9) out.push({ z, vis: +vis.toFixed(2) });
     }

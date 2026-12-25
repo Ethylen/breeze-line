@@ -74,7 +74,7 @@ export async function create(ctx) {
 
   const stats = {
     triangles: built.triangles + (rocks ? rocks.triangles : 0) + (panorama ? panorama.triangles : 0), rocks: rocks ? rocks.counts : null,
-    drawCalls: meshes.length + (rocks ? rocks.meshes.length : 0) + (panorama ? 1 : 0),
+    drawCalls: meshes.length + (rocks ? rocks.meshes.length : 0) + (panorama ? panorama.drawCalls || 1 : 0),
     msGeometry: Math.round(t1 - t0), msWorldMap: Math.round(t1b - t1), msDetail: Math.round(t2 - t1b), msTotal: Math.round(performance.now() - t0),
   };
   ctx.shared.terrain = {

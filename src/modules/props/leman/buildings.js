@@ -116,6 +116,8 @@ export function addBuilding(b, o) {
     const ax = p[1][0] - p[0][0], az = p[1][2] - p[0][2], bx = p[3][0] - p[0][0], bz = p[3][2] - p[0][2];
     if (az * bx - ax * bz >= 0) quad(b, p[0], p[1], p[2], p[3], [0, 0], [w, 0], [w, d], [0, d], col, f2); else quad(b, p[1], p[0], p[3], p[2], [w, 0], [0, 0], [0, d], [w, d], col, f2);
     top = yE + 0.4;
+  } else if (o.roof === 'none' || !o.roofCol) {
+    top = yE;
   } else {
     const rh = o.roofH ?? Math.min(w, d) * 0.42;
     const gable = o.roof === 'gable';
@@ -125,11 +127,16 @@ export function addBuilding(b, o) {
   // chimneys
   const nCh = o.chimneys || 0;
   for (let i = 0; i < nCh && rng; i++) {
-    const along = d >= w;
-    const a = (rng() - 0.5) * (along ? d : w) * 0.7, cx = (rng() < 0.5 ? -1 : 1) * (along ? w : d) * (o.roof === 'mansard' ? 0.2 : 0.12);
-    const [px, pz] = along ? F(cx, a) : F(a, cx);
+    const along = o.across ? w > d : d >= w;
     const big = o.roof === 'mansard';
-    const ch = big ? 1.6 : 1.3, cy = top - (big ? 0.5 : 0.75);
+    const Lr = (along ? d : w) / 2, Sr = (along ? w : d) / 2;
+    // stay on the ridge (hipped roofs fall away towards their ends)
+    const ridge = big ? Lr - 2.2 : o.roof === 'gable' ? Lr - 0.6 : Math.max(0, Lr - Sr * (o.hip ?? 1) - 0.3);
+    const a = (rng() - 0.5) * 2 * ridge * 0.9, side = rng() < 0.5 ? -1 : 1;
+    const cx = side * Sr * 2 * (big ? 0.2 : 0.1);
+    const [px, pz] = along ? F(cx, a) : F(a, cx);
+    const rhh = big ? 0 : top - yE;
+    const ch = big ? 1.9 : 1.5, cy = big ? yE + (o.roofH ?? 2.7) - 0.2 : top - rhh * 0.2 - 0.75;
     b.box(big ? 0.55 : 0.5, ch, big ? 1.5 : 0.7, T(px, cy + ch / 2, pz, yaw + (along ? 0 : Math.PI / 2)), { color: big ? CHIM : wc, surf: big ? LS.BRICK : LS.STUCCO, rough: 0.9 });
   }
   void PLINTH;

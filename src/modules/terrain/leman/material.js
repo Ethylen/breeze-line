@@ -8,7 +8,8 @@ import { SLOPE_RANGE } from '../maps.js';
 import { terrainShaderCommon } from '../material.js';
 import { PARCEL } from './params.js';
 
-const f = (n) => { const s = Number(n).toFixed(5); return s.includes('.') ? s : s + '.0'; };
+export const AIR_HAZE = { start: 1400, k: 0.00007 };
+const f = (n) => { const s = Number(n).toFixed(6); return s.includes('.') ? s : s + '.0'; };
 
 export function createLemanGroundMaterial({ THREE, GLSL, uniforms, worldMap, hf, detail, quality, world, parcels }) {
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
@@ -45,8 +46,8 @@ varying vec4 vTMask;
 varying vec4 vTCover;
 
 // linear albedos (a summer evening: saturated but dark greens, pale stony soil, warm stone)
-const vec3 LM_GRASS       = vec3(0.038, 0.100, 0.016);
-const vec3 LM_GRASS_LIGHT = vec3(0.082, 0.160, 0.026);
+const vec3 LM_GRASS       = vec3(0.027, 0.100, 0.013);
+const vec3 LM_GRASS_LIGHT = vec3(0.058, 0.165, 0.022);
 const vec3 LM_HAY         = vec3(0.170, 0.175, 0.060);
 const vec3 LM_CROP        = vec3(0.330, 0.255, 0.105);
 const vec3 LM_SOIL        = vec3(0.205, 0.150, 0.100);
@@ -111,7 +112,7 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   grass = mix(grass, LM_HAY * (0.86 + 0.28 * swath) * (0.9 + 0.2 * fract(pc.a * 9.7)), hayW * 0.85);
   grass = mix(grass, LM_CROP * (0.85 + 0.3 * nFin.a) * (0.93 + 0.14 * swath), cropW * 0.92);
   grass *= 0.80 + 0.40 * g1.b;
-  grass *= mix(vec3(0.84, 0.92, 0.96), vec3(1.14, 1.06, 0.90), macro);
+  grass *= mix(vec3(0.84, 0.92, 0.96), vec3(1.08, 1.06, 0.90), macro);
   vec3 col = grass;
 
   // ---- woods: leaf litter under the trees, a closed canopy from afar ------------------------------
@@ -123,7 +124,12 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   BlRock rk = blRock(vec3(P.x, P.y + 1.0, P.z), Nm, nMid.r);   // (+1 m: a lake has no tidal zone, only a wet foot)
   rk.hgt = mix(rk.hgt, 0.45, smoothstep(60.0, 260.0, dist));
   float stoneW = smoothstep(0.185, 0.25, slopeM + (nFin.b - 0.5) * 0.04 + (rk.hgt - 0.45) * 0.03);
-  stoneW *= smoothstep(9.0, 22.0, track) * smoothstep(0.5, 1.4, h) * (1.0 - 0.85 * forest) * inMap;
+  float steepW = stoneW * smoothstep(0.5, 1.4, h) * inMap;
+  // dressed stone only where people built it: the vineyard terraces, and retaining walls in the towns
+  stoneW *= smoothstep(9.0, 22.0, track) * smoothstep(0.5, 1.4, h) * (1.0 - 0.85 * forest) * inMap * max(smoothstep(0.05, 0.4, vineEnv), urban * 0.85);
+  // every other steep bank (the river gully, cuttings, bluffs): rank grass, brambles and scrub
+  vec3 scrub = mix(LM_GRASS * vec3(0.75, 0.70, 0.8), vec3(0.030, 0.050, 0.016), smoothstep(0.35, 0.65, nClu.r * 0.5 + nFin.g * 0.5)) * (0.7 + 0.6 * g1.b);
+  col = mix(col, scrub, steepW * (1.0 - stoneW) * (1.0 - forest) * 0.85);
   float course = texture2D(uNoise, vec2(dot(xz, vec2(0.21, 0.17)), P.y * 1.7)).a;
   vec3 stone = LM_STONE * (0.50 + 0.62 * rk.hgt) * (0.86 + 0.28 * course);
   stone *= mix(vec3(1.0), vec3(0.78, 0.86, 0.70), smoothstep(0.5, 0.8, nFin.g) * 0.55);          // moss and lichen
@@ -141,7 +147,7 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   soil = mix(soil, vec3(0.43, 0.39, 0.33), g2.a * 0.65);              // stones of the moraine
   float grassed = step(0.42, fract(pc.a * 7.31));                     // most growers keep grass between the rows
   vec3 inter = mix(soil, grass * vec3(0.95, 0.92, 0.78), grassed * (0.55 + 0.4 * nClu.r));
-  vec3 leaf = mix(vec3(0.030, 0.095, 0.012), vec3(0.092, 0.165, 0.020), fract(pc.a * 3.7)) * (0.78 + 0.44 * nFin.a);
+  vec3 leaf = mix(vec3(0.022, 0.095, 0.010), vec3(0.066, 0.165, 0.018), fract(pc.a * 3.7)) * (0.78 + 0.44 * nFin.a);
   leaf *= mix(vec3(0.90, 0.96, 1.0), vec3(1.12, 1.05, 0.88), nMid.r);
   col = mix(col, mix(inter, leaf, row), vine);
   col = mix(col, soil * 1.15, path * (0.55 + 0.45 * smoothstep(0.35, 0.6, nFin.g)));
@@ -182,7 +188,7 @@ BlGround blGround(vec3 P, vec3 Ng, vec4 mask, vec4 cov) {
   vec2 fB = abs(fract(sB) - 0.5);
   float aaB = 1.0 - smoothstep(0.12, 0.45, fwidth(sB.y));
   float chk = mix(0.5, mod(floor(sB.x) + floor(sB.y), 2.0), aaB);
-  vec3 padB = mix(vec3(0.300, 0.315, 0.280), vec3(0.420, 0.415, 0.360), chk);
+  vec3 padB = mix(vec3(0.325, 0.335, 0.300), vec3(0.395, 0.392, 0.345), chk);
   padB *= 1.0 - 0.38 * smoothstep(0.465, 0.492, max(fB.x, fB.y)) * aaB;
   vec3 padCol = mix(padA, padB, isB) * (0.84 + 0.30 * nFin.r) * (0.90 + 0.2 * nClu.g);
   col = mix(col, padCol, pad);
@@ -281,7 +287,14 @@ diffuseColor.rgb = blG.albedo;`)
       .replace('#include <normal_fragment_maps>', 'normal = normalize(mat3(viewMatrix) * blG.N);')
       .replace('#include <lights_fragment_begin>', lights)
       .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= blG.ao;
-reflectedLight.indirectSpecular *= mix(blG.ao, 1.0, 0.5);`);
+reflectedLight.indirectSpecular *= mix(blG.ao, 1.0, 0.5);`)
+      // the long distances across the lake: a thin uniform haze on top of the shared height fog (the panorama
+      // mesh, which continues this ground, applies the same term: terrain/leman/panorama.js)
+      .replace('#include <tonemapping_fragment>', `{
+  float lmAir = 1.0 - exp(-max(distance(cameraPosition, vTPos) - ${f(AIR_HAZE.start)}, 0.0) * ${f(AIR_HAZE.k)});
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, blFogColor(vTPos - cameraPosition), lmAir);
+}
+#include <tonemapping_fragment>`);
   };
   material.customProgramCacheKey = () => `bl-terrain-ground-leman-${lean ? 'lean' : 'full'}`;
   return material;

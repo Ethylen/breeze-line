@@ -34,8 +34,9 @@ export function createLemanHeights(world, hf) {
   }
   /** Hills behind the far shore: a = metres inland from the far waterline. */
   function farBankRise(a, x, z) {
-    return 0.05 * a * (1 - 0.5 * smoothstep(600, 2000, a))
-      + (16 + 62 * ridged2(x / 1100 + 3.3, z / 1100 - 1.7, 4, SEED + 2)) * smoothstep(60, 900, a);
+    // (low: across 4 km of water the Savoy shore is a thin dark line under the pre-Alps, not a wall)
+    return 0.02 * a * (1 - 0.5 * smoothstep(600, 2000, a))
+      + (8 + 34 * ridged2(x / 1100 + 3.3, z / 1100 - 1.7, 4, SEED + 2)) * smoothstep(60, 900, a);
   }
 
   function far(x, z, dOut) {

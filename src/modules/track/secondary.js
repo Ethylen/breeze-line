@@ -85,9 +85,17 @@ export function makeSecondary(env, cfg) {
       const sunT = [sun.x, sun.y, sun.z];
       // the bed ends in a short ramp down to the formation (a platform wall stays where it is)
       const keep = (pr, kind) => (kind === 'open' ? FLAT : kind === 'six' ? pr.map(([l]) => [l, -0.742, 0]) : pr);
-      for (const [z, flat] of [[sd.z0, 1], [sd.z0 + 1.6, 0], [sd.z1 - 1.6, 0], [sd.z1, 1]]) {
+      // a platform face only exists along the platform (sd.platZ): beyond it the bed has its open shoulder
+      const pz = sd.platZ || [sd.z0, sd.z1];
+      const at = (pr, kind, z) => (kind === 'plat' ? blend(OPEN, PLAT, inRange(z, pz[0], pz[1], 1.5)) : pr);
+      const zs = [[sd.z0, 1], [sd.z0 + 1.6, 0]];
+      if (sd.neg === 'plat' || sd.pos === 'plat') for (const z of [pz[0] - 1.5, pz[0], pz[1], pz[1] + 1.5]) if (z > sd.z0 + 1.7 && z < sd.z1 - 1.7) zs.push([z, 0]);
+      zs.push([sd.z1 - 1.6, 0], [sd.z1, 1]);
+      for (const [z, flat] of zs) {
         O.set(sd.x, sd.y, z);
-        section(bal, os, O, X1, UP, X1, sidingS(z), flat ? keep(neg, sd.neg) : neg, flat ? keep(pos, sd.pos) : pos, [0.5, 0, 0, 0], sunT, 9.1 + 3.7 * k);
+        const a = at(neg, sd.neg, z), b = at(pos, sd.pos, z);
+        const kn = sd.neg === 'plat' && a !== PLAT ? 'open' : sd.neg, kp = sd.pos === 'plat' && b !== PLAT ? 'open' : sd.pos;
+        section(bal, os, O, X1, UP, X1, sidingS(z), flat ? keep(a, kn) : a, flat ? keep(b, kp) : b, [0.5, 0, 0, 0], sunT, 9.1 + 3.7 * k);
       }
     });
   }

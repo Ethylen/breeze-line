@@ -71,13 +71,16 @@ void main() {
     vec4 tx = texture2D(uAtlas, vUv);
     a = vegCoverage(tx.a);
     if (a < 0.12) discard;
-    // summer foliage: fresh yellow-green, a little bluer where it was sprayed, lighter young shoots on top
+    // summer foliage: deep green in the wall, fresh yellow-green young shoots on top; parcels and patches differ
+    // (variety, vigour, a touch of chlorosis), single leaves catch the light
     float k = vInfo.w;
-    vec3 leafC = mix(vec3(0.060, 0.112, 0.026), vec3(0.105, 0.150, 0.030), k);
-    leafC = mix(leafC, vec3(0.135, 0.175, 0.040), smoothstep(0.78, 1.0, vInfo.z) * 0.6);
-    vec3 alb = mix(leafC, vec3(0.085, 0.060, 0.045), tx.g) * (0.40 + 0.95 * tx.r);
-    float ao = mix(0.40, 1.0, tx.b) * mix(0.42, 1.0, smoothstep(0.1, 0.8, vInfo.z));
-    col = alb * (vegAmbient(N) * ao + vegSun(N, V, 0.85 * (1.0 - tx.g), 0.45) * shadow * mix(0.5, 1.0, ao));
+    float vary = blNoise(vWorldPos.xz * 0.11 + 3.0), fine = blNoise(vWorldPos.xz * vec2(2.3, 2.9) + vWorldPos.y * 3.1);
+    vec3 leafC = mix(vec3(0.038, 0.078, 0.020), vec3(0.078, 0.122, 0.026), clamp(k * 0.75 + vary * 0.5 - 0.1, 0.0, 1.0));
+    leafC = mix(leafC, vec3(0.120, 0.158, 0.036), smoothstep(0.74, 1.0, vInfo.z) * 0.65);
+    leafC *= 0.8 + 0.4 * fine;
+    vec3 alb = mix(leafC, vec3(0.085, 0.060, 0.045), tx.g) * (0.34 + 1.0 * tx.r);
+    float ao = mix(0.30, 1.0, tx.b) * mix(0.36, 1.0, smoothstep(0.1, 0.8, vInfo.z));
+    col = alb * (vegAmbient(N) * ao + vegSun(N, V, 0.62 * (1.0 - tx.g) * mix(0.55, 1.0, tx.b), 0.45) * shadow * mix(0.42, 1.0, ao));
   }
   gl_FragColor = vec4(col, a);
   ${fragEnd}

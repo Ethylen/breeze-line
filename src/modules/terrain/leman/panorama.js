@@ -11,8 +11,9 @@
 // Heights are given the way the backdrop gives them: as the elevation angle of the crest seen from the line.
 // One mesh, one draw call, its own ShaderMaterial (fog: false): the shared height fog plus a thin uniform haze
 // over the long distances, so the feet of the ranges sink into the evening haze and the summits stay readable.
-import { ridged2, noise2, fbm2, smoothstep, clamp } from '../../../core/noise.js';
+import { ridged2, noise2, fbm2, smoothstep, clamp, makeRng } from '../../../core/noise.js';
 import { EXTENT } from '../geometry.js';
+import { AIR_HAZE } from './material.js';
 
 const DEG = Math.PI / 180;
 const SEED = 9173;
@@ -74,8 +75,8 @@ export function createPanorama({ ctx, heights, detail }) {
   const salElev = (a) => {
     const rid = ridged2(a / 9, 6.1, 3, SEED + 7);
     let e = SAL.elev * (0.86 + 0.14 * rid);
-    e *= 1 - 0.30 * Math.exp(-Math.pow((a - (SAL.az0 + 0.34 * (SAL.az1 - SAL.az0))) / 1.3, 2));      // the gap of Monnetier
-    return e * smoothstep(SAL.az0 - 2.5, SAL.az0 + 6, a) * (1 - smoothstep(SAL.az1 - 11, SAL.az1 + 2, a));
+    e *= 1 - 0.20 * Math.exp(-Math.pow((a - (SAL.az0 + 0.30 * (SAL.az1 - SAL.az0))) / 0.9, 2));      // the gap of Monnetier
+    return e * smoothstep(SAL.az0 - 2.5, SAL.az0 + 4.5, a) * (1 - smoothstep(SAL.az1 - 6, SAL.az1 + 2.5, a));
   };
   const salR = (a, re) => Math.max(8300, re + 1750);
   const juraElev = (a) => {
@@ -138,10 +139,12 @@ export function createPanorama({ ctx, heights, detail }) {
     e = salElev(aL);
     if (e > 0.05) {
       const rs = salR(aL, re);
-      const S = cliffy((r - rs) / (r < rs ? 1650 : 1500));
+      const uS = (r - rs) / (r < rs ? 1650 : 1500);
+      const S = cliffy(uS);
       if (S > 0) {
         const hh = rs * Math.tan(e * DEG) * S * (1 + 0.5 * SAL.rugged * (ridged2(x / 700 + 9.1, z / 700 + 0.7, 3, SEED + 14) - 0.5) * flank(S));
-        sal = smoothstep(-15, 40, hh - h);
+        // (0.3 on the wooded foot and top, up to 1 on the cliff band: the shader paints the limestone there)
+        sal = smoothstep(-15, 40, hh - h) * (0.3 + 0.7 * smoothstep(-0.52, -0.42, uS) * (1 - smoothstep(-0.22, -0.10, uS)));
         if (hh > h) { h = hh; alps *= 1 - sal; }
       }
     }
@@ -268,6 +271,7 @@ export function createPanorama({ ctx, heights, detail }) {
       varying vec3 vNrm;
       varying vec4 vPan;               // sun visibility, Alps, Salève, Jura
       const float SNOW_LINE = ${snowLine.toFixed(1)};
+      const float SAL_TOP = ${(8300 * Math.tan(SAL.elev * DEG)).toFixed(1)};
 
       float relief(vec2 xz) {          // metres: gullies and ribs smaller than the mesh
         return (texture2D(uNoise, xz / 1250.0 + 0.31).b - 0.5) * 95.0 + (texture2D(uNoise, xz / 330.0 + 0.57).b - 0.5) * 26.0;
@@ -293,16 +297,24 @@ export function createPanorama({ ctx, heights, detail }) {
         vec3 forest = mix(vec3(0.017, 0.032, 0.019), vec3(0.034, 0.056, 0.022), n3.r);
         vec3 pasture = mix(vec3(0.062, 0.098, 0.032), vec3(0.120, 0.128, 0.050), n2.g);
         vec3 rock = mix(vec3(0.100, 0.096, 0.100), vec3(0.225, 0.210, 0.195), n3.b * 0.6 + n2.a * 0.4);
-        float treeTop = mix(mix(0.56, 0.74, n1.g) * SNOW_LINE, 4000.0, max(jura, sal));
+        float treeTop = mix(mix(0.56, 0.74, n1.g) * SNOW_LINE, 4000.0, max(jura, smoothstep(0.0, 0.25, sal)));
         float wood = (1.0 - smoothstep(treeTop - 40.0, treeTop + 40.0, alt)) * (0.25 + 0.75 * smoothstep(0.30, 0.52, n2.r * 0.6 + n1.b * 0.4 + slopeG * 0.8));
         wood = max(wood, jura * (0.75 + 0.25 * smoothstep(0.3, 0.5, n2.g)));
+        float salAny = smoothstep(0.0, 0.25, sal);
+        wood = max(wood, salAny * (0.70 + 0.30 * smoothstep(0.3, 0.5, n2.g)));
         vec3 col = mix(pasture, forest, wood);
-        float rockW = smoothstep(0.10, 0.24, slope + (n3.b - 0.5) * 0.08 + alps * smoothstep(0.55, 1.0, alt / SNOW_LINE) * 0.10) * (1.0 - 0.7 * jura);
+        float rockW = smoothstep(0.10, 0.24, slope + (n3.b - 0.5) * 0.08 + alps * smoothstep(0.55, 1.0, alt / SNOW_LINE) * 0.10) * (1.0 - 0.7 * jura) * (1.0 - 0.85 * salAny);
         col = mix(col, rock, rockW);
         // le Salève: the pale, bedded limestone of its cliff band
         float bedding = texture2D(uNoise, vec2(dot(xz, vec2(0.0009, 0.0006)), P.y * 0.011)).g;
         vec3 lime = mix(vec3(0.270, 0.245, 0.200), vec3(0.500, 0.455, 0.370), bedding) * (0.8 + 0.4 * n3.b);
-        col = mix(col, lime, sal * smoothstep(0.13, 0.26, slopeG + (n3.b - 0.5) * 0.10) * (0.55 + 0.45 * smoothstep(0.35, 0.6, n2.b)));
+        // (by height: the mesh is too coarse for the wall itself) scree and woods below, woods on the top,
+        // and wooded gullies cutting the band into buttresses
+        float salT = P.y / SAL_TOP + (n2.b - 0.5) * 0.10 + (n3.g - 0.5) * 0.05;
+        float band = smoothstep(0.40, 0.47, salT) * (1.0 - smoothstep(0.76, 0.86, salT));
+        float gAlong = dot(xz, vec2(0.0021, -0.0016));
+        float gully = smoothstep(0.50, 0.66, texture2D(uNoise, vec2(gAlong * 0.43, 0.37)).r * 0.6 + texture2D(uNoise, vec2(gAlong * 1.31, 0.71)).g * 0.4);
+        col = mix(col, lime, salAny * band * (1.0 - 0.75 * gully));
         // snow: firn fields above the line, tongues in the gullies below it, bare on the steepest faces
         float snow = smoothstep(SNOW_LINE - 50.0, SNOW_LINE + 80.0, alt + (n3.b - 0.5) * 70.0) * (1.0 - 0.75 * smoothstep(0.34, 0.56, slope));
         snow = max(snow, smoothstep(SNOW_LINE - 170.0, SNOW_LINE - 30.0, alt) * smoothstep(0.60, 0.78, n3.b) * 0.85);
@@ -312,8 +324,8 @@ export function createPanorama({ ctx, heights, detail }) {
         // ---- light: the low sun from over the Jura (alpenglow), the blue sky in the shadows --------
         float ndl = max(dot(N, BL_SUN_DIR), 0.0);
         ndl = mix(ndl, ndl * 0.75 + 0.25 * max(dot(Ng, BL_SUN_DIR), 0.0) + 0.04, snow);         // snow scatters
-        vec3 sun = BL_SUN_COLOR * vec3(1.0, 1.08, 1.75) * BL_SUN_INTENSITY * sunVis;             // rose rather than orange
-        vec3 amb = mix(vec3(0.060, 0.056, 0.062), vec3(0.100, 0.128, 0.215), N.y * 0.5 + 0.5);
+        vec3 sun = BL_SUN_COLOR * mix(vec3(1.0, 1.04, 1.30), vec3(1.0, 1.06, 1.55), snow) * BL_SUN_INTENSITY * sunVis;             // rose rather than orange
+        vec3 amb = mix(vec3(0.052, 0.052, 0.064), vec3(0.086, 0.120, 0.225), N.y * 0.5 + 0.5);
         amb *= 0.75 + 0.25 * sunVis;
         vec3 lit = col * (sun * ndl * RECIPROCAL_PI + amb);
 
@@ -321,12 +333,12 @@ export function createPanorama({ ctx, heights, detail }) {
         vec3 ray = P - cameraPosition;
         float d = length(ray);
         float fLow = blFogAmount(cameraPosition, P);                    // the haze layer over the lake
-        float fAir = 1.0 - exp(-max(d - 5200.0, 0.0) * mix(0.000075, 0.000105, alps));
+        float fAir = 1.0 - exp(-max(d - ${AIR_HAZE.start.toFixed(1)}, 0.0) * ${AIR_HAZE.k.toFixed(6)});
         float fog = 1.0 - (1.0 - fLow) * (1.0 - fAir);
         // into the sun the haze glows: keep the Jura a dark ridge under it rather than a bright bank of fog
         vec3 fogCol = blFogColor(ray);
         fogCol = mix(fogCol, vec3(dot(fogCol, vec3(0.3, 0.5, 0.2))) * vec3(0.62, 0.52, 0.62), 0.5 * jura);
-        fog *= 1.0 - 0.45 * jura;
+        fog *= 1.0 - 0.45 * jura - 0.30 * salAny;
         gl_FragColor = vec4(mix(lit, fogCol, fog), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -338,10 +350,73 @@ export function createPanorama({ ctx, heights, detail }) {
   mesh.frustumCulled = false;
   mesh.castShadow = false; mesh.receiveShadow = false;
 
+  // ---- the lights of the Savoy shore: a few early lamps along the far waterline (one draw call) ------------
+  let lightCount = 0;
+  try {
+    const rng = makeRng(SEED + 77);
+    const b = world.bounds, pts = [];
+    const nWant = lo ? 34 : 56;
+    for (let tries = 0; pts.length < nWant * 4 && tries < 4000; tries++) {
+      // villages: clusters along the shore (Évian, Thonon, Yvoire ...), sparse in between
+      const z = -5200 + 6200 * rng();
+      const cluster = smoothstep(0.05, 0.45, noise2(z / 520, 1.7, SEED + 78));
+      if (rng() > 0.12 + 0.88 * cluster) continue;
+      const fx = heights.farShoreX(z);
+      if (fx < b.x1 + 900) continue;
+      const a = 15 + 520 * rng() * rng();
+      const x = fx + a;
+      if (x > EXTENT.x1 - 60 || z < EXTENT.z0 + 60) continue;
+      pts.push(x, heights.farHeight(x, z) + 5 + 7 * rng(), z, 0.55 + 0.9 * rng() * rng());
+    }
+    lightCount = pts.length / 4;
+    if (lightCount > 0) {
+      const lg = new THREE.BufferGeometry();
+      const lp = new Float32Array(lightCount * 3), la = new Float32Array(lightCount);
+      for (let i = 0; i < lightCount; i++) { lp[i * 3] = pts[i * 4]; lp[i * 3 + 1] = pts[i * 4 + 1]; lp[i * 3 + 2] = pts[i * 4 + 2]; la[i] = pts[i * 4 + 3]; }
+      lg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+      lg.setAttribute('aGain', new THREE.BufferAttribute(la, 1));
+      lg.computeBoundingSphere();
+      const lm = new THREE.ShaderMaterial({
+        name: 'terrain-shore-lights', fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: { uResolution: ctx.uniforms.uResolution, uTime: ctx.uniforms.uTime },
+        vertexShader: /* glsl */`
+          attribute float aGain;
+          uniform vec2 uResolution;
+          uniform float uTime;
+          varying float vGain;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            float d = distance(cameraPosition, wp.xyz);
+            // air shimmer over the water, and the haze in between
+            float tw = 0.82 + 0.18 * sin(uTime * (2.1 + 3.0 * fract(aGain * 7.3)) + aGain * 61.0);
+            vGain = aGain * tw * exp(-max(d - ${AIR_HAZE.start.toFixed(1)}, 0.0) * ${(AIR_HAZE.k * 1.6).toFixed(6)});
+            gl_Position = projectionMatrix * viewMatrix * wp;
+            gl_PointSize = max(1.5, uResolution.y / 540.0 * 1.7);
+          }`,
+        fragmentShader: /* glsl */`
+          varying float vGain;
+          void main() {
+            vec2 q = gl_PointCoord * 2.0 - 1.0;
+            float a = exp(-dot(q, q) * 3.2);
+            gl_FragColor = vec4(vec3(1.0, 0.60, 0.28) * 2.0 * vGain * a, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      });
+      const points = new THREE.Points(lg, lm);
+      points.name = 'terrain-shore-lights';
+      points.matrixAutoUpdate = false;
+      points.renderOrder = 3;                 // over the lake
+      mesh.add(points);
+    }
+  } catch (e) {
+    console.info('[terrain] shore lights not available:', e.message);
+  }
+
   /** Apparent elevation (degrees) of the skyline at a bearing, seen from the line near lake level. */
   function skylineElevation(azDeg) {
     const aL = wrapL(azDeg), aJ = wrapJ(azDeg);
     return Math.max(alpsElev(aL), preElev(aL), salElev(aL), juraElev(aJ), 0.4);
   }
-  return { mesh, material, triangles: ni / 3, center: C, radius: ROUT, skylineElevation, snowLine };
+  return { mesh, material, triangles: ni / 3, drawCalls: 1 + (lightCount > 0 ? 1 : 0), center: C, radius: ROUT, skylineElevation, snowLine };
 }

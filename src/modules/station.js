@@ -44,7 +44,7 @@ export async function create(ctx) {
     const b = new Builder(makeRng(leman ? 4300 + i * 91 : 9100 + i * 77));
     b.low = !hi;                                        // helpers use coarser subdivisions on the low tier
     b.translate(st.trackX, st.platformTopY, 0);         // station frame (see station/platform.js)
-    const out = builders[i](b, { st, atlas, quality, hi, wind, world, theme: themes[st.style] || themes[st.name] });
+    const out = builders[i](b, { st, atlas, quality, hi, wind, world, theme: themes[st.style] || themes[st.name], index: i, track: leman ? ctx.shared.track : null });
     if (out && out.camera) cameras[i] = { ...out.camera, wide: out.wide };
 
     const group = new THREE.Group();

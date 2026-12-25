@@ -201,13 +201,14 @@ export function createLemanTrees(ctx, shading, layout, wood, atlas) {
     }
     if (kind === KIND.WILLOW) {
       // the curtain: long shoots hanging from the rim of the dome almost to the ground
-      const nC = near ? 13 : 8, a0 = rng() * TAU;
+      const nC = near ? 16 : 10, a0 = rng() * TAU;
       const wt = tintOf(KIND.WILLOW, Math.min(1, p.tint + 0.3));
       for (let i = 0; i < nC; i++) {
-        const a = a0 + i * TAU / nC + (rng() - 0.5) * 0.3, rr = R * (0.72 + 0.22 * rng());
-        const top = cy + crownRy * (0.1 + 0.25 * rng()), bot = p.y + 0.6 + rng() * 1.3;
+        // a ragged skirt: strands of different length at different depths, never a lampshade
+        const a = a0 + i * TAU / nC + (rng() - 0.5) * 0.5, rr = R * (0.5 + 0.46 * rng());
+        const top = cy + crownRy * (0.05 + 0.4 * rng()), bot = p.y + 0.8 + rng() * (top - p.y - 0.8) * (i % 3 === 0 ? 0.75 : 0.4);
         const c = [cx + Math.cos(a) * rr, (top + bot) / 2, cz + Math.sin(a) * rr];
-        card(c, [Math.cos(a) + (rng() - 0.5) * 0.5, 0, Math.sin(a) + (rng() - 0.5) * 0.5], R * 0.5, (top - bot) / 2, 6 + (rng() < 0.5 ? 0 : 1), (x, y, z) => {
+        card(c, [Math.cos(a) + (rng() - 0.5) * 0.5, 0, Math.sin(a) + (rng() - 0.5) * 0.5], R * (0.3 + 0.16 * rng()), (top - bot) / 2, 6 + (rng() < 0.5 ? 0 : 1), (x, y, z) => {
           shade(x, y, z);
           const t = Math.max(0, (top - y) / (top - bot));
           sv.w += 0.25 * t * t; sv.ao = lerp(1.0, 0.72, t);

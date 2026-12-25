@@ -371,10 +371,11 @@ export function islandRoof(b, k) {
       b.pop();
       // curved knee brace
       const pts = [];
-      for (let q = 0; q <= 6; q++) { const a = (q / 6) * Math.PI / 2; pts.push([xc + s * (0.1 + (1 - Math.cos(a)) * 1.3), ytop - 1.1 + Math.sin(a) * (1.0 + 1.3 * slope), z]); }
-      b.tube(pts, 0.026, 5, k.steel);
+      const nq = b.low ? 3 : 6;
+      for (let q = 0; q <= nq; q++) { const a = (q / nq) * Math.PI / 2; pts.push([xc + s * (0.1 + (1 - Math.cos(a)) * 1.3), ytop - 1.1 + Math.sin(a) * (1.0 + 1.3 * slope), z]); }
+      b.tube(pts, 0.026, b.low ? 3 : 5, k.steel);
     }
-    for (const s of [-1, 1]) {
+    if (!b.low) for (const s of [-1, 1]) {
       if ((s < 0 && i === 0) || (s > 0 && i === cols.length - 1)) continue;
       const pts = [];
       for (let q = 0; q <= 5; q++) { const a = (q / 5) * Math.PI / 2; pts.push([xc, ytop - 0.75 + Math.sin(a) * 0.75, z + s * (0.1 + (1 - Math.cos(a)) * 0.75)]); }
