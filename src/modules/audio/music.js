@@ -25,7 +25,7 @@ export function buildMusic(E) {
   const out = layer('music', bus.music);
   const toggle = g.gain(1);
   toggle.connect(out);
-  g.chain(out, g.gain(0.5 / Math.max(E.effectsLevel, 0.05)), bus.reverb);   // the reverb is shared: undo the effects level for the music
+  g.chain(out, g.gain(0.5), bus.musicReverb);
 
   // ---- pad --------------------------------------------------------------------------------------
   const padLP = g.filter('lowpass', 780, 0.4), padGain = g.gain(0);

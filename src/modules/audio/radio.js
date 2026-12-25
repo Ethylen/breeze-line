@@ -23,7 +23,7 @@ function loadApi() {
 }
 
 /** `playing`: the radio has taken over from the built-in music. onChange(): that changed. say(text, ms): show a short message. */
-export function createRadio({ youtubeId, youtubeLabel, youtubeVolume, onChange, say }) {
+export function createRadio({ youtubeId, youtubeLabel, volume, onChange, say }) {
   let on = true, playing = false, failed = false;
   let card = null, player = null, ready = false, timer = 0, token = 0;
   let want = { active: false, muted: false }, sent = null;
@@ -64,7 +64,7 @@ export function createRadio({ youtubeId, youtubeLabel, youtubeVolume, onChange, 
             clearTimeout(timer); ready = true;
             const frame = player.getIframe?.();
             if (frame) frame.title = `${youtubeLabel} on YouTube`;
-            player.setVolume(youtubeVolume);
+            player.setVolume(volume);
             apply();
           },
           onStateChange: (e) => {
@@ -92,6 +92,8 @@ export function createRadio({ youtubeId, youtubeLabel, youtubeVolume, onChange, 
 
   return {
     label: youtubeLabel,
+    /** 0..100 (iPhones and iPads ignore this: there only the hardware buttons set the volume of a video). */
+    setVolume(v) { volume = v; if (ready) player.setVolume(v); },
     get on() { return on; },
     get playing() { return playing; },
     setOn(v) {

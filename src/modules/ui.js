@@ -1,7 +1,7 @@
 // UI module: title card, ride HUD, station captions, end card, settings.
 // Pure DOM inside #ui (styles: css/style.css). Nothing here touches the 3D scene.
 //
-// Reads (all optional): ctx.shared.director { modes: [{id, label}], mode }, ctx.shared.audio { setMusic(on), setRadio(on) }.
+// Reads (all optional): ctx.shared.director { modes: [{id, label}], mode }, ctx.shared.audio { setMusic(on), setRadio(on), levels, setLevel(kind, v) }.
 // Publishes ctx.shared.ui (see the end of create()).
 
 const HIDE_AFTER = 3600;        // ms without interaction before the ride HUD fades out
@@ -128,13 +128,16 @@ export async function create(ctx) {
     </div>`);
 
   // ---- settings panel ------------------------------------------------------------------------
+  const slider = (kind, label) => `<label class="bl-row bl-slider" data-mix="${kind}" hidden><span>${label}</span><input type="range" min="0" max="100" step="1"><output class="bl-num"></output></label>`;
   const panel = el('div.bl-panel.bl-layer', { role: 'dialog', 'aria-label': 'Settings' }, `
     <p class="bl-panel-label" id="bl-q-label">Picture quality</p>
     <div class="bl-seg" role="group" aria-labelledby="bl-q-label">${TIERS.map((t) => `<button type="button" data-q="${t}" aria-pressed="false">${t}</button>`).join('')}</div>
     <div class="bl-panel-note"><span data-qnote></span><button type="button" class="bl-reload" data-act="reload" hidden>Reload</button></div>
-    <button type="button" class="bl-row" data-act="bars" aria-pressed="false"><span>Cinema bars</span><i class="bl-switch" aria-hidden="true"></i></button>
+    ${slider('effects', 'Sounds')}
     <button type="button" class="bl-row" data-act="music" aria-pressed="true" hidden><span>Music</span><i class="bl-switch" aria-hidden="true"></i></button>
+    ${slider('music', 'Music volume')}
     <button type="button" class="bl-row" data-act="radio" aria-pressed="true" hidden><span data-radiolabel></span><i class="bl-switch" aria-hidden="true"></i></button>
+    <button type="button" class="bl-row" data-act="bars" aria-pressed="false"><span>Cinema bars</span><i class="bl-switch" aria-hidden="true"></i></button>
     <p class="bl-shortcuts"><b>Space</b> begin / pause &nbsp; <b>1–${Math.max(1, modes.length)}</b> cameras &nbsp; <b>M</b> mute<br><b>F</b> fullscreen &nbsp; <b>L</b> cinema bars &nbsp; <b>Esc</b> close</p>`);
 
   const toast = el('div.bl-toast.bl-layer', { role: 'status', 'aria-live': 'polite' });
@@ -146,7 +149,7 @@ export async function create(ctx) {
   const camButtons = [...root.querySelectorAll('[data-cam]')];
   const qButtons = [...root.querySelectorAll('[data-q]')];
   const qNote = q('[data-qnote]'), reloadBtn = q('[data-act="reload"]');
-  const barsRow = q('[data-act="bars"]'), musicRow = q('.bl-row[data-act="music"]'), radioRow = q('[data-act="radio"]');
+  const barsRow = q('[data-act="bars"]'), musicRow = q('.bl-row[data-act="music"]'), radioRow = q('[data-act="radio"]'), mixRows = [...root.querySelectorAll('[data-mix]')];
 
   // ============================================================================================
   // State
@@ -208,10 +211,21 @@ export async function create(ctx) {
     musicBtn.setAttribute('aria-pressed', String(musicOn));
     musicRow.setAttribute('aria-pressed', String(musicOn));
     on(musicBtn, 'is-off', !musicOn);
+    for (const row of mixRows) row.hidden = !audio()?.levels || (row.dataset.mix === 'music' && !musicOn);
     const label = has && audio().radioLabel;
     radioRow.hidden = !label || !musicOn;
     q('[data-radiolabel]').textContent = `${label || ''} radio (YouTube)`;
     radioRow.setAttribute('aria-pressed', String(!!audio()?.radioOn));
+  }
+  function showLevel(row, v) {
+    const input = row.querySelector('input');
+    input.value = v;
+    input.style.setProperty('--v', `${v}%`);
+    row.querySelector('output').textContent = v;
+  }
+  for (const row of mixRows) {
+    showLevel(row, Math.round((audio()?.levels?.[row.dataset.mix] ?? 0) * 100));
+    row.addEventListener('input', (e) => { const v = Number(e.target.value); showLevel(row, v); audio()?.setLevel?.(row.dataset.mix, v / 100); });
   }
   function toggleMusic() {
     const a = audio();

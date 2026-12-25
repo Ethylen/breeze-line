@@ -19,6 +19,8 @@ npm install          # only needed for the local tools (three is loaded from a C
 node tools/serve.mjs # http://127.0.0.1:8080/
 ```
 
+The settings panel has separate volume sliders for the sounds and the music.
+
 Controls: **Begin the ride**, then pick a camera (cinematic edit, window seat, driver, drone,
 beach side, chase, aisle, aerial, station), drag to look around, Space to pause. Quality
 (low / medium / high / ultra) is in the settings panel; phones start on low or medium.

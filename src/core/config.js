@@ -61,14 +61,15 @@ export const CONFIG = {
 
   // ---- Sound ----
   audio: {
-    effectsLevel: 0.45,         // train, sea, wind, station (1 = full); does not touch the music
+    // starting positions of the two sliders in the settings, 0..1 (each listener's own choice is remembered)
+    effects: 0.45,              // train, sea, wind, station
+    music: 0.45,                // YouTube radio and built-in music
   },
 
   // ---- Music ----
   music: {
     youtubeId: 'rFZHOHl-L8A',   // Lofi Girl live radio, played in YouTube's own embedded player (audio/radio.js)
     youtubeLabel: 'Lofi Girl',
-    youtubeVolume: 45,          // 0..100: under the train and the sea, not over them
   },
 
   post: {

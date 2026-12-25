@@ -206,6 +206,16 @@ html.bl-still #ui, html.bl-still #loader { display: none; }
 .bl-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--bl-dim); transition: transform .25s var(--bl-ease), background-color .25s ease; }
 .bl-row[aria-pressed="true"] .bl-switch { background: var(--bl-amber); border-color: var(--bl-amber); }
 .bl-row[aria-pressed="true"] .bl-switch::after { transform: translateX(16px); background: #141826; }
+.bl-slider { gap: 12px; }
+.bl-slider span { flex: 0 0 7.4em; white-space: nowrap; }
+.bl-slider output { flex: 0 0 1.9em; font-size: .78rem; text-align: right; color: var(--bl-dim); }
+.bl-slider input { flex: 1; min-width: 0; height: 44px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: pan-y; }
+.bl-slider input::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--bl-amber) var(--v, 50%), var(--bl-hair) var(--v, 50%)); }
+.bl-slider input::-moz-range-track { height: 3px; border-radius: 2px; background: var(--bl-hair); }
+.bl-slider input::-moz-range-progress { height: 3px; border-radius: 2px; background: var(--bl-amber); }
+.bl-slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7.5px; border-radius: 50%; background: var(--bl-ink); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.bl-slider input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--bl-ink); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.bl-slider input:focus-visible { outline: 2px solid var(--bl-amber); outline-offset: -8px; border-radius: 12px; }
 .bl-shortcuts { display: none; margin: 0; padding: 11px 2px 4px; border-top: 1px solid rgba(255, 246, 234, .1); font-size: .68rem; line-height: 1.7; letter-spacing: .04em; color: var(--bl-faint); }
 .bl-shortcuts b { font-weight: 500; color: var(--bl-dim); }
 @media (hover: hover) and (pointer: fine) { .bl-shortcuts { display: block; } }
@@ -240,6 +250,7 @@ html.bl-still #ui, html.bl-still #loader { display: none; }
   .bl-scrim--bottom { height: 170px; }
   .bl-caption { bottom: calc(var(--bl-pad-b) + 100px); }
   .bl-resume span:first-child { width: 56px; height: 56px; }
+  #ui:has(.bl-radio:not([hidden])) .bl-caption { left: calc(var(--bl-pad-l) + 220px); }   /* beside the player, not behind it */
 }
 @media (max-width: 380px) {
   .bl-mark { letter-spacing: .26em; font-size: .6rem; }

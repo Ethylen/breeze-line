@@ -95,15 +95,14 @@ export function createEngine(ac, samples, deps) {
   const fade = g.gain(0);
   g.chain(master, comp, makeup, clip, fade, ac.destination);
 
-  // everything except the music passes through here: one level for the whole soundscape
-  const effectsLevel = deps.CONFIG?.audio?.effectsLevel ?? 1;
-  const effects = g.gain(effectsLevel);
+  // everything except the music passes through here: the "Sounds" slider
+  const effects = g.gain(1);
   effects.connect(master);
 
   // ---- perspective buses ------------------------------------------------------------------------
   const bus = {
     env: g.gain(1), intDirect: g.gain(1), intMuffled: g.gain(1), ext: g.gain(1), extOut: g.gain(1),
-    music: g.gain(1), reverb: g.gain(1),
+    music: g.gain(1), reverb: g.gain(1), musicReverb: g.gain(1),
   };
   const envLP = g.filter('lowpass', 18000, 0.5), envOut = g.gain(1);
   g.chain(bus.env, envLP, envOut, effects);
@@ -120,7 +119,8 @@ export function createEngine(ac, samples, deps) {
       const conv = count(ac.createConvolver());
       const load = () => { try { conv.buffer = toAudioBuffer(makeImpulseResponse(deps.seed, 2.3, ac.sampleRate), ac); } catch { /* stays dry */ } };
       if (deps.deferReverb) setTimeout(load, 60); else load();
-      g.chain(bus.reverb, conv, g.gain(0.55), effects);
+      g.chain(bus.reverb, conv, g.gain(0.55), master);          // the sends carry the slider levels
+      bus.musicReverb.connect(conv);
     } catch { /* no reverb then */ }
   }
 
@@ -165,7 +165,7 @@ export function createEngine(ac, samples, deps) {
     return s;
   }
 
-  const E = { ac, g, effectsLevel, set, buf, bus, src, layer, trainLayer, wobble, play, rng, deps, stats, timeline: [] };
+  const E = { ac, g, set, buf, bus, src, layer, trainLayer, wobble, play, rng, deps, stats, timeline: [] };
   const env = buildEnvironment(E);
   const train = buildTrain(E);
   const music = buildMusic(E);
@@ -227,6 +227,10 @@ export function createEngine(ac, samples, deps) {
       fade.gain.setTargetAtTime(on || muted ? 0 : 1, ac.currentTime, on ? 0.06 : 0.3);
     },
     setMusic(on) { music.setEnabled(on); },
+    /** Mixer: gain of the soundscape and of the built-in music (1 = as composed). */
+    setLevels({ effects: fx, music: mu }) {
+      for (const [node, v] of [[effects, fx], [bus.reverb, fx], [bus.music, mu], [bus.musicReverb, mu]]) node.gain.setTargetAtTime(v, ac.currentTime, 0.05);
+    },
     get musicOn() { return music.enabled; },
   };
 }

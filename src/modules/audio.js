@@ -9,7 +9,7 @@
 //   audio/radio.js        optional music from YouTube (Lofi Girl) in its own visible player
 //   audio/listener.js     camera + ride state -> what the microphone should hear
 //
-// Publishes ctx.shared.audio = { resume(), setMuted(bool), setMusic(bool), setRadio(bool), context, musicOn, muted }.
+// Publishes ctx.shared.audio = { resume(), setMuted(bool), setMusic(bool), setRadio(bool), levels, setLevel(kind, 0..1), context, musicOn, muted }.
 // The AudioContext is created inside the app's 'gesture' event (first click), never earlier.
 // Nothing here may throw: without Web Audio (or in still/debug mode) the module is a silent no-op.
 import { renderSamples, toAudioBuffer } from './audio/samples.js';
@@ -17,12 +17,24 @@ import { createEngine } from './audio/engine.js';
 import { createListener } from './audio/listener.js';
 import { createRadio } from './audio/radio.js';
 
+const MIX_STORE = 'bl.mix';
 const CONTROL_INTERVAL = 0.022;   // s; parameters are steered at most ~45 times a second
 
 export async function create(ctx) {
   const { app, CONFIG, TRAIN, world, ride } = ctx;
   let ac = null, engine = null, listener = null, samples = null;
   let radio = null;
+  // mixer: slider positions 0..1, remembered on this device
+  const levels = { effects: CONFIG.audio.effects, music: CONFIG.audio.music };
+  try {
+    const saved = JSON.parse(localStorage.getItem(MIX_STORE) || '{}');
+    for (const k of Object.keys(levels)) if (saved?.[k] >= 0 && saved[k] <= 1) levels[k] = +saved[k];
+  } catch { /* storage may be unavailable */ }
+  // the built-in music is quiet by nature: its composed level (gain 1) sits at the default slider position
+  const syncLevels = () => {
+    if (engine) engine.setLevels({ effects: levels.effects, music: levels.music / CONFIG.audio.music });
+    if (radio) radio.setVolume(Math.round(levels.music * 100));
+  };
   let wanted = false;             // the user has started the experience (a gesture happened)
   let muted = !!app.muted, music = true, broken = false, suspendTimer = 0;
 
@@ -34,6 +46,14 @@ export async function create(ctx) {
     resume() { wanted = true; wake(); syncRadio(); },
     get radioLabel() { return radio ? radio.label : ''; },
     get radioOn() { return !!radio && radio.on; },
+    get levels() { return { ...levels }; },
+    /** Mixer: kind 'effects' (train, sea, wind, station) or 'music' (radio and built-in), v 0..1. */
+    setLevel(kind, v) {
+      if (!(kind in levels) || !Number.isFinite(+v)) return;
+      levels[kind] = Math.min(1, Math.max(0, +v));
+      syncLevels();
+      try { localStorage.setItem(MIX_STORE, JSON.stringify(levels)); } catch { /* ignore */ }
+    },
     /** Music source: the YouTube radio (true) or the built-in generative music (false). */
     setRadio(on) { if (radio) { radio.setOn(on); syncRadio(); } },
     setMuted(m) {
@@ -55,7 +75,7 @@ export async function create(ctx) {
     if (radio) radio.update({ active: wanted && music && !document.hidden, muted });
     syncMusic();
   }
-  if (CONFIG.music?.youtubeId) radio = createRadio({ ...CONFIG.music, onChange: syncMusic, say: (text, ms) => ctx.shared.ui?.toast?.(text, ms) });
+  if (CONFIG.music?.youtubeId) radio = createRadio({ ...CONFIG.music, volume: Math.round(levels.music * 100), onChange: syncMusic, say: (text, ms) => ctx.shared.ui?.toast?.(text, ms) });
 
   // an unavailable audio stack is not an error (info); a failure of our own code is worth a warning
   const fail = (what, err, bug) => { if (!broken) console[bug ? 'warn' : 'info'](`[audio] ${what}; continuing without sound`, err); broken = true; };
@@ -81,6 +101,7 @@ export async function create(ctx) {
         masts: ctx.shared.track && ctx.shared.track.masts,
         deferReverb: true,
       });
+      syncLevels();
       syncMusic();
       api.context = ac;
       api.engine = engine;      // for the test harness
