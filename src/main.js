@@ -23,7 +23,6 @@ const DEBUG = {
   campos: vec('campos'), look: vec('look'), fov: num('fov', 0),
   only: params.get('modules') ? params.get('modules').split(',') : null,
   skip: params.get('skip') ? params.get('skip').split(',') : [],
-  base: params.get('base') ? params.get('base').split(',') : [],   // load these modules from src/modules/baseline/
   autostart: params.has('autostart'),
   startAt: num('start', 0),                     // with autostart: begin the ride clock at this time
   nopost: params.has('nopost'),
@@ -149,7 +148,7 @@ async function boot() {
     const name = wanted[i];
     app.setLoading(0.12 + 0.88 * (i / wanted.length), name);
     try {
-      const mod = await import(DEBUG.base.includes(name) || DEBUG.base.includes('all') ? `./modules/baseline/${name}.js` : `./modules/${name}.js`);
+      const mod = await import(`./modules/${name}.js`);
       const inst = (await mod.create(ctx)) || {};
       ctx.modules[name] = inst;
       active.push({ name, inst });
