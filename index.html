@@ -6,6 +6,10 @@
 <meta name="claude:search" content="Breeze Line is a realistic real-time 3D train ride built with three.js. Press Begin and a red electric train leaves a small seaside station, runs along a beach, dunes and a tidal inlet at sunset, and arrives at the next station about one minute later. You can switch between cinematic, window-seat, driver's cab and drone cameras. Also known as a WebGL train simulator, coastal railway scene, or sunset beach train journey.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0b0f1a">
+<!-- Optional web fonts. The page is designed around the fallback stacks in css/style.css and looks right without them. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,500&family=Jost:wght@300;400;500&display=swap">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
 {
@@ -21,10 +25,19 @@
   <canvas id="view" aria-label="3D view of the train ride"></canvas>
   <!-- UI layers are created by src/modules/ui.js inside #ui -->
   <div id="ui"></div>
-  <div id="loader" role="status" aria-live="polite">
-    <div class="loader-title">Breeze Line</div>
-    <div class="loader-track"><div class="loader-bar" data-bar></div></div>
-    <div class="loader-label" data-label>Loading…</div>
+  <!-- Loading screen: same "stage" layout as the title screen, so the scene simply dissolves in behind the name. -->
+  <div id="loader" role="status" aria-label="Loading Breeze Line">
+    <div class="bl-stage">
+      <div class="bl-stage-head">
+        <p class="bl-kicker">Baie des Pins <span class="bl-kicker-rule" aria-hidden="true"></span> Cap Soleil</p>
+        <div class="bl-wordmark">Breeze Line</div>
+        <p class="bl-sub">A one-minute ride along the coast at sunset</p>
+      </div>
+      <div class="bl-stage-foot">
+        <div class="loader-track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-track><div class="loader-bar" data-bar></div></div>
+        <div class="loader-label" aria-hidden="true" data-label>Preparing the line</div>
+      </div>
+    </div>
   </div>
   <div id="fatal" hidden></div>
 </div>

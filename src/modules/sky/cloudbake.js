@@ -158,7 +158,7 @@ float density(vec3 x, int detail, out float hn) {
   vec3 q = x; q.xz -= BL_WIND_DIR * (alt - BASE) * 0.3;
   q.y *= 1.15;
   // flat base, a little ragged and soft
-  float baseCut = (alt - BASE - 0.10 * blNoise(x.xz * 1.3 + 5.0)) * 7.0;
+  float baseCut = (alt - BASE - 0.24 * blNoise(x.xz * 0.9 + 5.0) - 0.10 * blNoise(x.xz * 3.1 + 1.0)) * 3.6;
   if (body > 0.75) return clamp(min(body - 0.5, baseCut) * 16.0, 0.0, 1.0);   // deep inside: solid whatever the noise
   if (body < -0.80) return 0.0;
   // big lobes (shared by the view and the light march, so the shadows match the shapes) ...

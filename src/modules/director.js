@@ -127,8 +127,8 @@ export async function create(ctx) {
     drone(st, t, e) {
       // elevated tracking from the land side: the train against the glittering sea and the sun
       const k = smoothstep(26, 32, t);
-      carPt(st, 1, 27 - 3 * k, 9.5 + 1.5 * k, 17 - 6 * k, P);
-      P.y = clearY(P.x, P.z, P.y, 6);
+      carPt(st, 1, 30 - 3 * k, 19 + 2 * k, 20 - 6 * k, P);
+      P.y = clearY(P.x, P.z, P.y, 12);
       carPt(st, 1, 0, 2.2, 3, L);
       fov = 43;
     },

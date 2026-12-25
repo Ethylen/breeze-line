@@ -81,6 +81,7 @@ async function boot() {
     /** Begin the ride (call from a user gesture so audio can start). */
     start() { if (app.state === 'riding') return; rideClock = firstStart ? DEBUG.startAt : 0; firstStart = false; setState('riding'); },
     replay() { rideClock = 0; setState('riding'); },
+    seek(t) { rideClock = Math.max(TITLE_TIME, Math.min(CONFIG.ride.endAt, +t || 0)); },
     /** Back to the title/attract state. */
     reset() { rideClock = TITLE_TIME; setState('title'); },
     setMuted(m) { app.muted = !!m; events.emit('muted', app.muted); },
