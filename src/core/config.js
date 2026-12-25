@@ -59,6 +59,13 @@ export const CONFIG = {
     doorsOpenEnd: 63.0,
   },
 
+  // ---- Music ----
+  music: {
+    youtubeId: 'rFZHOHl-L8A',   // Lofi Girl live radio, played in YouTube's own embedded player (audio/radio.js)
+    youtubeLabel: 'Lofi Girl',
+    youtubeVolume: 45,          // 0..100: under the train and the sea, not over them
+  },
+
   post: {
     exposure: 1.0,
     toneMapping: 'ACES',    // 'ACES' | 'AgX' | 'Neutral'

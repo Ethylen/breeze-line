@@ -6,20 +6,23 @@
 //   audio/environment.js  surf, wind, foliage, gulls, crickets, chapel bell
 //   audio/trainsound.js   hum, HVAC, doors, horn, traction, rolling, rail joints, viaduct, masts, brakes
 //   audio/music.js        the quiet generative pad + plucked notes
+//   audio/radio.js        optional music from YouTube (Lofi Girl) in its own visible player
 //   audio/listener.js     camera + ride state -> what the microphone should hear
 //
-// Publishes ctx.shared.audio = { resume(), setMuted(bool), setMusic(bool), context, musicOn, muted }.
+// Publishes ctx.shared.audio = { resume(), setMuted(bool), setMusic(bool), setRadio(bool), context, musicOn, muted }.
 // The AudioContext is created inside the app's 'gesture' event (first click), never earlier.
 // Nothing here may throw: without Web Audio (or in still/debug mode) the module is a silent no-op.
 import { renderSamples, toAudioBuffer } from './audio/samples.js';
 import { createEngine } from './audio/engine.js';
 import { createListener } from './audio/listener.js';
+import { createRadio } from './audio/radio.js';
 
 const CONTROL_INTERVAL = 0.022;   // s; parameters are steered at most ~45 times a second
 
 export async function create(ctx) {
   const { app, CONFIG, TRAIN, world, ride } = ctx;
   let ac = null, engine = null, listener = null, samples = null;
+  let radio = null;
   let wanted = false;             // the user has started the experience (a gesture happened)
   let muted = !!app.muted, music = true, broken = false, suspendTimer = 0;
 
@@ -28,18 +31,31 @@ export async function create(ctx) {
     get muted() { return muted; },
     get musicOn() { return music; },
     /** Start or resume audio. Call from a user gesture (the shell's 'gesture' event does). */
-    resume() { wanted = true; wake(); },
+    resume() { wanted = true; wake(); syncRadio(); },
+    get radioLabel() { return radio ? radio.label : ''; },
+    get radioOn() { return !!radio && radio.on; },
+    /** Music source: the YouTube radio (true) or the built-in generative music (false). */
+    setRadio(on) { if (radio) { radio.setOn(on); syncRadio(); } },
     setMuted(m) {
       muted = !!m;
+      syncRadio();
       if (!muted) wake();
       else if (engine) { engine.setMuted(true); suspendSoon(700); }
     },
-    setMusic(on) { music = !!on; if (engine) engine.setMusic(music); },
+    setMusic(on) { music = !!on; syncRadio(); },
   };
   ctx.shared.audio = api;
 
   const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
   if (ctx.debug.still || !AC) return {};
+
+  // the built-in music plays until the radio is really heard, and again if the radio fails
+  function syncMusic() { if (engine) engine.setMusic(music && !(radio && radio.on && radio.playing)); }
+  function syncRadio() {
+    if (radio) radio.update({ active: wanted && music && !document.hidden, muted });
+    syncMusic();
+  }
+  if (CONFIG.music?.youtubeId) radio = createRadio({ ...CONFIG.music, onChange: syncMusic, say: (text, ms) => ctx.shared.ui?.toast?.(text, ms) });
 
   // an unavailable audio stack is not an error (info); a failure of our own code is worth a warning
   const fail = (what, err, bug) => { if (!broken) console[bug ? 'warn' : 'info'](`[audio] ${what}; continuing without sound`, err); broken = true; };
@@ -65,7 +81,7 @@ export async function create(ctx) {
         masts: ctx.shared.track && ctx.shared.track.masts,
         deferReverb: true,
       });
-      engine.setMusic(music);
+      syncMusic();
       api.context = ac;
       api.engine = engine;      // for the test harness
     } catch (err) { fail('Web Audio is not available', err); ac = engine = null; }
@@ -93,6 +109,7 @@ export async function create(ctx) {
   app.on('gesture', () => api.resume());
   app.on('muted', (m) => api.setMuted(m));
   document.addEventListener('visibilitychange', () => {
+    syncRadio();
     if (!engine) return;
     if (document.hidden) { engine.duck(true); suspendSoon(300); } else wake();
   });

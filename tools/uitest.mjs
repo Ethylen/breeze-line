@@ -17,6 +17,7 @@ await page.route('https://cdn.jsdelivr.net/npm/three@*/**', async (route) => {
   route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: await readFile(file) });
 });
 await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+await page.route(/youtube(-nocookie)?\.com/, (r) => r.abort()); // the built-in music takes over
 const problems = [];
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/ReadPixels|ERR_FAILED/.test(m.text())) problems.push(m.text().slice(0, 300)); });
 page.on('pageerror', (e) => problems.push('pageerror ' + e.message));

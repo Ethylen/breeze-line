@@ -215,6 +215,13 @@ html.bl-still #ui, html.bl-still #loader { display: none; }
 .bl-toast.is-on { transform: translate(-50%, 0); }
 .bl-toast svg { flex: none; width: 17px; height: 17px; stroke-width: 1.3; color: var(--bl-amber); }
 
+/* ===== YouTube radio =====
+   YouTube's terms ask for a visible, uncovered player of at least 200 x 200 px, so it never fades with the HUD. */
+.bl-radio { position: absolute; z-index: 2; left: var(--bl-pad-l); top: calc(var(--bl-pad-t) + 52px); width: 240px; height: 200px; border-radius: 12px; overflow: hidden; pointer-events: auto; background: #05060a; border: 1px solid rgba(255, 246, 234, .14); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.bl-radio[hidden] { display: none; }
+.bl-radio iframe { display: block; width: 100%; height: 100%; border: 0; }
+@media (max-width: 700px), (max-height: 460px) { .bl-radio { width: 202px; height: 202px; } }
+
 /* ===== Letterbox (optional cinema bars) ===== */
 .bl-bar { position: absolute; left: 0; right: 0; height: clamp(0px, calc((100% - 100vw / 2.39) / 2), 13vh); background: #05060a; transition: transform .9s var(--bl-ease); pointer-events: none; }
 .bl-bar--top { top: 0; transform: translateY(-101%); }

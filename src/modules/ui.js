@@ -1,7 +1,7 @@
 // UI module: title card, ride HUD, station captions, end card, settings.
 // Pure DOM inside #ui (styles: css/style.css). Nothing here touches the 3D scene.
 //
-// Reads (all optional): ctx.shared.director { modes: [{id, label}], mode }, ctx.shared.audio { setMusic(on) }.
+// Reads (all optional): ctx.shared.director { modes: [{id, label}], mode }, ctx.shared.audio { setMusic(on), setRadio(on) }.
 // Publishes ctx.shared.ui (see the end of create()).
 
 const HIDE_AFTER = 3600;        // ms without interaction before the ride HUD fades out
@@ -134,6 +134,7 @@ export async function create(ctx) {
     <div class="bl-panel-note"><span data-qnote></span><button type="button" class="bl-reload" data-act="reload" hidden>Reload</button></div>
     <button type="button" class="bl-row" data-act="bars" aria-pressed="false"><span>Cinema bars</span><i class="bl-switch" aria-hidden="true"></i></button>
     <button type="button" class="bl-row" data-act="music" aria-pressed="true" hidden><span>Music</span><i class="bl-switch" aria-hidden="true"></i></button>
+    <button type="button" class="bl-row" data-act="radio" aria-pressed="true" hidden><span data-radiolabel></span><i class="bl-switch" aria-hidden="true"></i></button>
     <p class="bl-shortcuts"><b>Space</b> begin / pause &nbsp; <b>1–${Math.max(1, modes.length)}</b> cameras &nbsp; <b>M</b> mute<br><b>F</b> fullscreen &nbsp; <b>L</b> cinema bars &nbsp; <b>Esc</b> close</p>`);
 
   const toast = el('div.bl-toast.bl-layer', { role: 'status', 'aria-live': 'polite' });
@@ -145,7 +146,7 @@ export async function create(ctx) {
   const camButtons = [...root.querySelectorAll('[data-cam]')];
   const qButtons = [...root.querySelectorAll('[data-q]')];
   const qNote = q('[data-qnote]'), reloadBtn = q('[data-act="reload"]');
-  const barsRow = q('[data-act="bars"]'), musicRow = q('.bl-row[data-act="music"]');
+  const barsRow = q('[data-act="bars"]'), musicRow = q('.bl-row[data-act="music"]'), radioRow = q('[data-act="radio"]');
 
   // ============================================================================================
   // State
@@ -207,6 +208,10 @@ export async function create(ctx) {
     musicBtn.setAttribute('aria-pressed', String(musicOn));
     musicRow.setAttribute('aria-pressed', String(musicOn));
     on(musicBtn, 'is-off', !musicOn);
+    const label = has && audio().radioLabel;
+    radioRow.hidden = !label || !musicOn;
+    q('[data-radiolabel]').textContent = `${label || ''} radio (YouTube)`;
+    radioRow.setAttribute('aria-pressed', String(!!audio()?.radioOn));
   }
   function toggleMusic() {
     const a = audio();
@@ -349,6 +354,7 @@ export async function create(ctx) {
       case 'pause': togglePause(); break;
       case 'sound': app.setMuted(!app.muted); break;
       case 'music': toggleMusic(); break;
+      case 'radio': audio()?.setRadio?.(!audio().radioOn); syncMusic(); break;
       case 'fullscreen': toggleFullscreen(); break;
       case 'settings': setPanel(!panelOpen); break;
       case 'bars': setBars(!bars); break;

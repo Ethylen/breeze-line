@@ -7,6 +7,11 @@ masonry viaduct, passes the lighthouse headland and stops at *Cap Soleil* sixty 
 Everything is procedural: geometry, textures, clouds, ocean, vegetation, the train and its
 interior, and the sound. There are no model, image or audio files, and no build step.
 
+Music during the ride is the Lofi Girl live radio, in YouTube's own embedded player (visible, as YouTube
+requires; nothing is loaded from YouTube before *Begin the ride*). If YouTube cannot be reached, or with the
+radio switched off in the settings, the built-in generative music plays instead. The video is set in
+`CONFIG.music` (`src/core/config.js`): live streams sometimes get a new id.
+
 ## Run
 
 ```

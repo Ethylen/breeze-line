@@ -48,6 +48,7 @@ await page.route('https://cdn.jsdelivr.net/npm/three@*/**', async (route) => {
   route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: await readFile(file) });
 });
 await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+await page.route(/youtube(-nocookie)?\.com/, (route) => route.abort()); // the built-in music takes over
 
 let problems = 0;
 page.on('console', (m) => {
