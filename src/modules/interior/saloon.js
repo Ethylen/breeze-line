@@ -7,12 +7,15 @@ import { SURF } from './materials.js';
 import { XW, FLOOR, CEIL, END_Z, COL, ALU, decal, saloonRange } from './shell.js';
 import { buildSeat, buildSeatCoarse, buildPairHardware, SEAT_PITCH } from './seat.js';
 import * as items from './items.js';
+import { SK, HERO_SIDE, TINT_SECOND, firstTint, isFirst } from './cff.js';
 import * as THREE from 'three';
 
 const PAIR_X = TRAIN.seat.aisleHalf + 0.025 + SEAT_PITCH;     // 0.815: centre of a two-seat unit
 const SCREEN_X = 0.35;                                         // aisle edge of draught screens
 const TABLE_H = 0.80;                                         // bay table top above the floor (just under the sill)
-const PETROL = hex('#2c5866');
+const PETROL = SK ? COL.panel : hex('#2c5866');
+const TABLE_TOP = SK ? COL.table : hex('#b7b0a2');
+const FIRST_TINT = SK ? firstTint() : null;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /** Atlas decal facing along `normal` (text upright along `up`). */
 const decalN = (c, normal, w, h, up = [0, 1, 0]) => decal(c, cross(up, normal), up, w, h);
@@ -41,7 +44,11 @@ export function build(B, car) {
   const low = B.detail < 0.8;
   const seatLodOf = (row) => (hero ? (low ? (Math.abs(row.z) < 1 ? 1 : 0) : (Math.abs(row.z) > 5 ? 1 : 2)) : (low ? -1 : 0));
   const seats = new Map(), hardware = new Map();
-  const seatOf = (l) => seats.get(l) || seats.set(l, buildSeat(l, atlas)).get(l);
+  // Léman: the skin's fabric tint, and the first-class colourway (key + 100) in the first-class zone
+  const seatOf = (l, first = false) => {
+    const k = first ? l + 100 : l;
+    return seats.get(k) || seats.set(k, SK ? buildSeat(l, atlas, first ? FIRST_TINT : TINT_SECOND, first ? 'headcover1' : 'headcover') : buildSeat(l, atlas)).get(k);
+  };
   const hardwareOf = (l) => hardware.get(l) || hardware.set(l, buildPairHardware(l)).get(l);
   const proxySeat = B.S && hero ? buildSeatCoarse() : null;
   for (const row of rows) {
@@ -50,7 +57,7 @@ export function build(B, car) {
       _ry.makeRotationY(row.dir > 0 ? 0 : Math.PI);
       for (const k of [-0.5, 0.5]) {
         _t.makeTranslation(s * PAIR_X + k * SEAT_PITCH, FLOOR, row.z).multiply(_ry);
-        M.addMesher(seatOf(l), _t);
+        M.addMesher(seatOf(l, isFirst(car, row.z)), _t);
         if (proxySeat) B.S.addMesher(proxySeat, _t);
       }
       const mirror = row.dir > 0 ? s > 0 : s < 0;
@@ -132,7 +139,7 @@ function bayTable(B, s, z) {
   const loop = (inset) => roundedRectLoop(x1 + inset, z - hz + inset, x0, z + hz - inset, 0.075 - inset, lod >= 2 ? 4 : Math.max(1, lod));
   const map = (a, b, c) => [s * a, c, b];
   M.add(sweep(loop(0), top - 0.026, top - 0.001, map, { edge: 0.007, edgeSeg: lod >= 2 ? 2 : 1 }), null, { color: [0.03, 0.03, 0.032], rough: 0.55, surf: SURF.GRAIN, ao: 0.85 });
-  M.add(sweep(loop(0.007), top - 0.004, top, map, { edge: 0.0015, edgeSeg: 1 }), null, { color: hex('#b7b0a2'), rough: 0.3, surf: SURF.LINER, aux: 0, ao: 1 });
+  M.add(sweep(loop(0.007), top - 0.004, top, map, { edge: 0.0015, edgeSeg: 1 }), null, { color: TABLE_TOP, rough: 0.3, surf: SURF.LINER, aux: 0, ao: 1 });
   if (B.S && B.hero) B.S.add(box(0.43, 0.024, 2 * hz), xf(s * (XW - 0.22), top - 0.013, z), {});
   // cantilever bracket and strut
   M.add(box(0.30, 0.03, 0.05), xf(s * (XW - 0.16), top - 0.041, z), { ...ALU, color: [0.4, 0.4, 0.4], ao: 0.6 });
@@ -184,11 +191,25 @@ function draughtScreen(B, s, z) {
     M.add(decalN([xc, FLOOR + 0.86, z + n * 0.0168], [0, 0, n], 0.11, 0.11), null,
       { color: [0.9, 0.9, 0.9], rough: 0.5, surf: SURF.ATLAS, uvRect: atlas.rect('priority') });
   }
+  if (SK && s > 0) {
+    // class numeral facing the vestibule (yellow "1" where the screen closes the first-class saloon)
+    const n = Math.abs(z) < 5 ? Math.sign(z) : -Math.sign(z);
+    M.add(decalN([xc, FLOOR + 0.86, z + n * 0.0168], [0, 0, n], 0.11, 0.11), null,
+      { color: [0.9, 0.9, 0.9], rough: 0.5, surf: SURF.ATLAS, uvRect: atlas.rect(isFirst(B.car, z - n * 0.6) ? 'class1' : 'class2') });
+  }
 }
 
 /** Ceiling-hung LED matrix display across the aisle, readable from both sides. */
 function infoDisplay(B, z) {
   const { M, atlas } = B;
+  if (SK) {
+    // Léman: a flat colour screen in a slim housing (next stop, the line), both faces
+    const yc = CEIL - 0.14;
+    M.add(rbox(0.60, 0.25, 0.055, 0.012), xf(0, yc, z), { color: COL.dark, rough: 0.38, surf: SURF.GRAIN });
+    for (const x of [-0.22, 0.22]) M.add(box(0.03, 0.03, 0.03), xf(x, CEIL - 0.012, z), ALU);
+    for (const n of [-1, 1]) M.add(decalN([0, yc, z + n * 0.028], [0, 0, n], 0.53, 0.212), null, { color: [1, 1, 1], rough: 0.15, emit: 2.4, surf: SURF.ATLAS, uvRect: atlas.rect('tft') });
+    return;
+  }
   const y = CEIL - 0.105;
   M.add(rbox(0.78, 0.135, 0.07, 0.012), xf(0, y, z), { color: COL.dark, rough: 0.38, surf: SURF.GRAIN });
   for (const x of [-0.3, 0.3]) M.add(box(0.03, 0.04, 0.03), xf(x, CEIL - 0.02, z), ALU);
@@ -200,31 +221,36 @@ function belongings(B, car) {
   const { M, atlas, hero, lod } = B;
   const tableY = FLOOR + TABLE_H, seatY = TRAIN.seat.cushionY + 0.012, rackY = 2.90;
   const P = items.place;
+  // The still life belongs to the hero window seat: on the Léman route that is the +X side, so the whole
+  // arrangement is turned over to it (positions mirrored, yaw negated: nothing printed is mirrored).
+  const mx = -HERO_SIDE;                                   // +1 on the coast
+  const H = (x, y, z, ry = 0, rx = 0, rz = 0) => P(mx * x, y, z, mx * ry, rx, mx * rz);
+  const Hx = (x, y, z) => xf(mx * x, y, z);
   if (hero) {
     // still life on the hero table
-    items.cup(M, atlas, P(-1.16, tableY, 0.13));
-    items.bottle(M, B.G, P(-1.265, tableY, 0.215));
+    items.cup(M, atlas, H(-1.16, tableY, 0.13));
+    items.bottle(M, B.G, H(-1.265, tableY, 0.215));
     if (B.S) {
-      B.S.add(cyl(0.041, 0.029, 0.115, 8), P(-1.16, tableY + 0.058, 0.13), {});
-      B.S.add(cyl(0.031, 0.031, 0.17, 8), P(-1.265, tableY + 0.086, 0.215), {});
-      B.S.add(box(0.36, 0.22, 0.52), xf(-1.13, rackY + 0.125, 1.82), {});            // luggage on the racks
-      B.S.add(box(0.28, 0.17, 0.42), xf(-1.14, rackY + 0.10, -2.5), {});
-      B.S.add(box(0.28, 0.42, 0.18), xf(1.07, seatY + 0.21, 2.40), {});               // backpack on a seat
+      B.S.add(cyl(0.041, 0.029, 0.115, 8), H(-1.16, tableY + 0.058, 0.13), {});
+      B.S.add(cyl(0.031, 0.031, 0.17, 8), H(-1.265, tableY + 0.086, 0.215), {});
+      B.S.add(box(0.36, 0.22, 0.52), Hx(-1.13, rackY + 0.125, 1.82), {});            // luggage on the racks
+      B.S.add(box(0.28, 0.17, 0.42), Hx(-1.14, rackY + 0.10, -2.5), {});
+      B.S.add(box(0.28, 0.42, 0.18), Hx(1.07, seatY + 0.21, 2.40), {});               // backpack on a seat
     }
-    items.newspaper(M, atlas, P(-1.085, tableY, -0.085, Math.PI / 2 + 0.16));
+    items.newspaper(M, atlas, H(-1.085, tableY, -0.085, Math.PI / 2 + 0.16));
     // sunglasses left on the window ledge, catching the low sun
-    items.sunglasses(M, P(-(XW + 0.036), TRAIN.sillY + 0.0125, 0.33, Math.PI / 2 + 0.12));
-    items.ticket(M, atlas, P(-1.02, tableY, 0.17, 0.5));
+    items.sunglasses(M, H(-(XW + 0.036), TRAIN.sillY + 0.0125, 0.33, Math.PI / 2 + 0.12));
+    items.ticket(M, atlas, H(-1.02, tableY, 0.17, 0.5));
     // on the seats and racks around
-    items.backpack(M, P(1.07, seatY, 2.40, Math.PI), hex('#b8862b'), lod);
-    items.jacket(M, P(-1.07, seatY + 0.005, 4.06, Math.PI), hex('#6e3a2e'), lod);
-    items.book(M, P(1.12, tableY, 0.05, 0.3));
-    items.cup(M, atlas, P(1.2, tableY, -1.95), 12);
-    items.suitcase(M, P(-1.13, rackY + 0.125, 1.55, 0, Math.PI / 2), hex('#1f6f78'), lod);
-    items.backpack(M, P(-1.14, rackY + 0.10, -2.3, 0, -Math.PI / 2 + 0.1), hex('#35506e'), lod);
-    items.jacket(M, P(1.13, rackY + 0.01, -0.6, Math.PI / 2), hex('#3e4a3a'), lod, false);
-    items.suitcase(M, P(1.0, FLOOR, -8.78, -Math.PI / 2), hex('#8a3b2a'), lod);
-    items.suitcase(M, P(-0.98, FLOOR, 8.80, Math.PI / 2), hex('#2b2e36'), lod);
+    items.backpack(M, H(1.07, seatY, 2.40, Math.PI), hex('#b8862b'), lod);
+    items.jacket(M, H(-1.07, seatY + 0.005, 4.06, Math.PI), hex('#6e3a2e'), lod);
+    items.book(M, H(1.12, tableY, 0.05, 0.3));
+    items.cup(M, atlas, H(1.2, tableY, -1.95), 12);
+    items.suitcase(M, H(-1.13, rackY + 0.125, 1.55, 0, Math.PI / 2), hex('#1f6f78'), lod);
+    items.backpack(M, H(-1.14, rackY + 0.10, -2.3, 0, -Math.PI / 2 + 0.1), hex('#35506e'), lod);
+    items.jacket(M, H(1.13, rackY + 0.01, -0.6, Math.PI / 2), hex('#3e4a3a'), lod, false);
+    items.suitcase(M, H(1.0, FLOOR, -8.78, -Math.PI / 2), hex('#8a3b2a'), lod);
+    items.suitcase(M, H(-0.98, FLOOR, 8.80, Math.PI / 2), hex('#2b2e36'), lod);
   } else {
     items.backpack(M, P(-1.07, seatY, 1.21, 0), hex('#7a2f2f'), 1);
     items.jacket(M, P(1.07, seatY + 0.005, -2.36, 0), hex('#3a4660'), 1);

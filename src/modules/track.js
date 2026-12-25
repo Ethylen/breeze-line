@@ -12,8 +12,10 @@ import { buildPermanentWay } from './track/permanentway.js';
 import { buildOverhead } from './track/overhead.js';
 import { buildStructures, viaductLayout } from './track/structures.js';
 import { buildLineside } from './track/lineside.js';
+import { createLeman } from './track/leman.js';
 
 export async function create(ctx) {
+  if (ctx.world.id === 'leman') return createLeman(ctx);      // the double-track CFF line: track/leman.js
   const { scene, world, quality } = ctx;
   const track = world.track;
   const texSize = Math.min(1024, quality.textureSize);

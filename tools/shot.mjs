@@ -38,7 +38,7 @@ const out = path.resolve(ROOT, args.out || 'shots/shot.png');
 mkdirSync(path.dirname(out), { recursive: true });
 
 // At most MAX_PARALLEL renders at once on the machine (software WebGL uses every core): wait for a free slot.
-const MAX_PARALLEL = 2, LOCK_DIR = path.join(tmpdir(), 'bl-shot-locks');
+const MAX_PARALLEL = 3, LOCK_DIR = path.join(tmpdir(), 'bl-shot-locks');
 mkdirSync(LOCK_DIR, { recursive: true });
 let slot = null;
 for (const t0 = Date.now(); !slot;) {

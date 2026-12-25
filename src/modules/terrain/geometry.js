@@ -23,6 +23,8 @@ const ROOT = N << LMAX;              // root tile size in lattice units (1740.8 
 const I0 = -2 * ROOT, I1 = 3 * ROOT; // lattice coverage: p from -3.5 km (sea) to +5.2 km (inland)
 const K0 = -3 * ROOT, K1 = 4 * ROOT; // z from -5.2 km to +7 km
 const GW = (I1 - I0) / N, GH = (K1 - K0) / N;
+/** World extent of the lattice (metres; x is exact away from the track warp, i.e. at all four edges). */
+export const EXTENT = { x0: I0 * LATTICE, x1: I1 * LATTICE, z0: K0 * LATTICE, z1: K1 * LATTICE };
 
 // Outer radius (metres from the camera corridor) of each level, per quality tier. The low tier has no
 // level 0 at all (3.4 m is its finest spacing, still two columns per formation shoulder).
@@ -36,28 +38,51 @@ const LEVEL_RADIUS = {
 /** Lateral warp weight: 1 near the line (lattice follows the track), 0 far away (plain world grid). */
 const warpWeight = (p) => 1 - smoothstep(80, 800, Math.abs(p));
 
-export function buildTerrainGeometry({ THREE, world, heights, quality }) {
+/**
+ * Everything that depends on the route. The defaults are the coast (the original literals); the Léman route
+ * passes its own set (terrain/leman/params.js). `masks` replaces the per-vertex mask pass and may return an
+ * extra per-vertex attribute.
+ */
+const COAST = {
+  zClamp: [-755, 1655],        // track x per lattice row is taken inside this z range
+  ride: [-130, 1100],          // the ridden part of the line (camera corridor)
+  rail: [-760, 1660],          // the whole railway
+  offRange: [-775, 1675],      // where the lattice offset counts as a distance to the track
+  slabs: [180, 500, 820],      // z limits of the near chunks
+  names: ['near-south', 'near-beach', 'near-inlet', 'near-north', 'middle', 'backdrop'],
+  latShift: null,              // (i) => metres: lateral nudge of a lattice column
+  waterSide: -1,
+  trackOffset: null,           // (i, z) => distance used by heights.height to decide on exact earthworks
+  masks: null,                 // ({ count, px, py, pz, vi, vk, D }) => { mask: Float32Array(count*4), extra?: {name, array, itemSize, normalized} }
+};
+
+export function buildTerrainGeometry({ THREE, world, heights, quality, route = null }) {
+  const P = route ? { ...COAST, ...route } : COAST;
   const D = LATTICE;
   const radius = LEVEL_RADIUS[quality.tier] || LEVEL_RADIUS.high;
   const minLevel = radius[0] > 0 ? 0 : 1;
 
   // ---- track x per lattice row -------------------------------------------------------------------
   const trackX = new Float32Array(K1 - K0 + 1);
-  for (let k = K0; k <= K1; k++) trackX[k - K0] = world.track.xAtZ(clamp(k * D, -755, 1655));
-  const xAt = (i, k) => { const p = i * D; return p + trackX[k - K0] * warpWeight(p); };
+  for (let k = K0; k <= K1; k++) trackX[k - K0] = world.track.xAtZ(clamp(k * D, P.zClamp[0], P.zClamp[1]));
+  const latShift = P.latShift;
+  const xAt = latShift
+    ? (i, k) => { const p = i * D + latShift(i); return p + trackX[k - K0] * warpWeight(p); }
+    : (i, k) => { const p = i * D; return p + trackX[k - K0] * warpWeight(p); };
 
   // ---- quadtree -------------------------------------------------------------------------------
   // Camera corridor: the ridden part of the line (z -130 .. 1100) in track space; the rest of the railway
   // (z -760 .. 1660) counts as "42 m away" so it gets a 3.4 m strip that resolves the track bed.
   function corridorDistance(p0, p1, z0, z1) {
     const dp = Math.max(p0, -p1, 0);
-    const d1 = Math.hypot(dp, Math.max(z0 - 1100, -130 - z1, 0));
-    const d2 = radius[0] + 4 + 2.5 * Math.hypot(dp, Math.max(z0 - 1660, -760 - z1, 0));
+    const d1 = Math.hypot(dp, Math.max(z0 - P.ride[1], P.ride[0] - z1, 0));
+    const d2 = radius[0] + 4 + 2.5 * Math.hypot(dp, Math.max(z0 - P.rail[1], P.rail[0] - z1, 0));
     return Math.min(d1, d2);
   }
   // deep, flat sea bed is not meshed (one big quad lies under all of it)
   function isDeepSea(i0, k0, size) {
-    if (xAt(i0 + size, k0) > -150 && xAt(i0 + size, k0 + size) > -150) return false;
+    if (P.waterSide > 0) { if (xAt(i0, k0) < 150 && xAt(i0, k0 + size) < 150) return false; }
+    else if (xAt(i0 + size, k0) > -150 && xAt(i0 + size, k0 + size) > -150) return false;
     for (let b = 0; b <= 4; b++) {
       for (let a = 0; a <= 4; a++) {
         const i = i0 + (size * a >> 2), k = k0 + (size * b >> 2);
@@ -145,7 +170,7 @@ export function buildTerrainGeometry({ THREE, world, heights, quality }) {
   // ---- heights -----------------------------------------------------------------------------------
   const px = new Float32Array(count), py = new Float32Array(count), pz = new Float32Array(count);
   const cape = new Float32Array(count);
-  const trackOffset = (i, z) => (z > -775 && z < 1675 ? Math.abs(i * D) : 1e9);
+  const trackOffset = P.trackOffset || ((i, z) => (z > P.offRange[0] && z < P.offRange[1] ? Math.abs(i * D) : 1e9));
   for (let v = 0; v < count; v++) {
     const i = vi[v], k = vk[v], x = xAt(i, k), z = k * D;
     px[v] = x; pz[v] = z;
@@ -169,17 +194,19 @@ export function buildTerrainGeometry({ THREE, world, heights, quality }) {
   }
 
   // ---- per-vertex masks: shore distance, track distance, inlet, station pad -----------------------
-  const mask = new Float32Array(count * 4);
+  const custom = P.masks ? P.masks({ count, px, py, pz, vi, vk, D }) : null;
+  const mask = custom ? custom.mask : new Float32Array(count * 4);
+  const extraAttr = custom && custom.extra ? custom.extra : null;
   const near = {};
   const rectDist = (x, z, r) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
   const br = world.bridge;
-  for (let v = 0; v < count; v++) {
+  for (let v = 0; v < count && !custom; v++) {
     const x = px[v], z = pz[v];
     const shore = cape[v] > 2 ? 400 : x - world.shoreX(z);
     // distance to the railway: exact close to it, the lattice offset further out, "far" on the viaduct
     let td = 60;
     const off = Math.abs(vi[v] * D);
-    if (off < 60 && z > -775 && z < 1675) {
+    if (off < 60 && z > P.offRange[0] && z < P.offRange[1]) {
       td = off;
       if (off < 18) { world.track.nearest(x, z, near); if (near.found) td = near.dist; }
       if (td < 30 && z > 500 && z < 600) {
@@ -200,14 +227,14 @@ export function buildTerrainGeometry({ THREE, world, heights, quality }) {
   // ---- chunks ---------------------------------------------------------------------------------
   // near (levels 0-2) in four slabs along the line, then the middle distance, then the far backdrop
   // (two slabs on the low tier: draw calls are what phones pay for)
-  const SLABS = quality.level === 0 ? [500, 1e9, 1e9] : [180, 500, 820];
+  const SLABS = quality.level === 0 ? [P.slabs[1], 1e9, 1e9] : P.slabs;
   const chunkOf = (L, k0, size) => {
     if (L >= 5) return 5;
     if (L >= 3) return 4;
     const zc = (k0 + size / 2) * D;
     return zc < SLABS[0] ? 0 : zc < SLABS[1] ? 1 : zc < SLABS[2] ? 2 : 3;
   };
-  const NAMES = ['near-south', 'near-beach', 'near-inlet', 'near-north', 'middle', 'backdrop'];
+  const NAMES = P.names;
   const tilesByChunk = NAMES.map(() => []);
   for (let t = 0; t < nLeaves; t++) tilesByChunk[chunkOf(leaves[t * 3], leaves[t * 3 + 2], N << leaves[t * 3])].push(t);
 
@@ -242,11 +269,13 @@ export function buildTerrainGeometry({ THREE, world, heights, quality }) {
     const extra = c === 5 ? 4 : 0; // the deep sea floor quad
     const nv = nLocal + extra;
     const position = new Float32Array(nv * 3), normal = new Float32Array(nv * 3), aMask = new Float32Array(nv * 4);
+    const ex = extraAttr ? new extraAttr.array.constructor(nv * extraAttr.itemSize) : null;
     for (let l = 0; l < nLocal; l++) {
       const g = order[l];
       position[l * 3] = px[g]; position[l * 3 + 1] = py[g]; position[l * 3 + 2] = pz[g];
       normal[l * 3] = nx[g]; normal[l * 3 + 1] = ny[g]; normal[l * 3 + 2] = nz[g];
       aMask[l * 4] = mask[g * 4]; aMask[l * 4 + 1] = mask[g * 4 + 1]; aMask[l * 4 + 2] = mask[g * 4 + 2]; aMask[l * 4 + 3] = mask[g * 4 + 3];
+      if (ex) for (let q = 0; q < extraAttr.itemSize; q++) ex[l * extraAttr.itemSize + q] = extraAttr.array[g * extraAttr.itemSize + q];
     }
     if (extra) {
       const R = 13000, o = nLocal;
@@ -260,6 +289,7 @@ export function buildTerrainGeometry({ THREE, world, heights, quality }) {
     geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
     geometry.setAttribute('aMask', new THREE.BufferAttribute(aMask, 4));
+    if (ex) geometry.setAttribute(extraAttr.name, new THREE.BufferAttribute(ex, extraAttr.itemSize, !!extraAttr.normalized));
     geometry.setIndex(new THREE.BufferAttribute(nv > 65535 ? index.slice(0, ni) : new Uint16Array(index.subarray(0, ni)), 1));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();

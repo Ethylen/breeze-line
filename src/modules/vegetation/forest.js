@@ -36,7 +36,16 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`;
 
-const FRAG = (GLSL) => /* glsl */`
+// Per-kind crown shape and foliage colour (GLSL statements). The default is the coast's set of trees.
+const COAST_SPECIES = {
+  crown: /* glsl */`  float cy = kind < 0.5 ? 0.78 : kind < 1.5 ? 0.55 : kind < 2.5 ? 0.5 : 0.25;
+  vec2 q = vec2(vCard.x, (vCard.y - cy) * (kind < 0.5 ? 3.2 : kind < 2.5 ? 1.6 : 2.4));
+`,
+  green: /* glsl */`  vec3 green = kind < 0.5 ? vec3(0.046, 0.074, 0.028) : kind < 1.5 ? vec3(0.052, 0.072, 0.026) : kind < 2.5 ? vec3(0.026, 0.044, 0.022) : vec3(0.060, 0.072, 0.030);
+`,
+};
+
+const FRAG = (GLSL, species = COAST_SPECIES) => /* glsl */`
 ${GLSL.common}
 #include <common>
 ${lightFns}
@@ -54,13 +63,10 @@ void main() {
   if (a < 0.12) discard;
   float kind = vInfo.x, rnd = vInfo.y, dry = vInfo.z;
   // rounded crown normal: where is the crown's centre on the card? (pines carry it high, scrub low)
-  float cy = kind < 0.5 ? 0.78 : kind < 1.5 ? 0.55 : kind < 2.5 ? 0.5 : 0.25;
-  vec2 q = vec2(vCard.x, (vCard.y - cy) * (kind < 0.5 ? 3.2 : kind < 2.5 ? 1.6 : 2.4));
-  float qz = sqrt(max(0.08, 1.0 - min(dot(q, q), 1.0)));
+${species.crown}  float qz = sqrt(max(0.08, 1.0 - min(dot(q, q), 1.0)));
   vec3 N = normalize(vRight * q.x + vec3(0.0, q.y + 0.35, 0.0) + vFwd * qz);
   vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 green = kind < 0.5 ? vec3(0.046, 0.074, 0.028) : kind < 1.5 ? vec3(0.052, 0.072, 0.026) : kind < 2.5 ? vec3(0.026, 0.044, 0.022) : vec3(0.060, 0.072, 0.030);
-  vec3 tint = mix(green, green * vec3(1.75, 1.35, 1.25), dry * 0.6) * (0.8 + 0.4 * rnd);
+${species.green}  vec3 tint = mix(green, green * vec3(1.75, 1.35, 1.25), dry * 0.6) * (0.8 + 0.4 * rnd);
   vec3 alb = mix(tint, vec3(0.16, 0.10, 0.07), tx.g) * (0.42 + 0.95 * tx.r);
   float ao = mix(0.42, 1.0, tx.b) * mix(0.5, 1.0, smoothstep(0.0, 0.7, vCard.y));
   vec3 col = alb * (vegAmbient(N) * ao + vegSun(N, V, 0.3, 0.45) * vInfo.w * mix(0.6, 1.0, ao));
@@ -68,7 +74,7 @@ void main() {
   ${fragEnd}
 }`;
 
-export function createForest(ctx, shading, trees, atlas) {
+export function createForest(ctx, shading, trees, atlas, species) {
   const { GLSL } = ctx;
   const n = trees.length;
   const sunVis = ctx.shared.terrain?.sunVisibilityAt;
@@ -95,7 +101,7 @@ export function createForest(ctx, shading, trees, atlas) {
       uTime: shading.uniforms.uTime, uSunColor: shading.uniforms.uSunColor, uAmb: shading.uniforms.uAmb,
       uAtlas: { value: atlas },
     },
-    vertexShader: VERT(GLSL), fragmentShader: FRAG(GLSL),
+    vertexShader: VERT(GLSL), fragmentShader: FRAG(GLSL, species),
   });
   const mesh = new THREE.Mesh(g, material);
   mesh.name = 'vegetation-forest';

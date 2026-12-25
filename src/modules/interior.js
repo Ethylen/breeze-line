@@ -16,14 +16,16 @@ import { buildShell } from './interior/shell.js';
 import * as saloon from './interior/saloon.js';
 import * as cab from './interior/cab.js';
 import { makeMotes } from './interior/motes.js';
+import { SK, HERO_SIDE, cffPainters } from './interior/cff.js';
 
 export async function create(ctx) {
   const { scene, TRAIN, quality, CONFIG } = ctx;
   const detail = quality.interiorDetail ?? 1;
   const rng = makeRng(CONFIG.seed + 7707);
   const tex = {
-    moquette: makeMoquette(quality.textureSize >= 1024 ? 512 : 256),
-    atlasInfo: makeAtlas(quality.textureSize >= 1024 ? 2048 : 1024, rng),
+    // SK: the interior skin of the route (null on the coast, which keeps its own weave and print)
+    moquette: makeMoquette(quality.textureSize >= 1024 ? 512 : 256, SK),
+    atlasInfo: makeAtlas(quality.textureSize >= 1024 ? 2048 : 1024, rng, SK ? cffPainters(TRAIN.skin) : null),
   };
   tex.atlas = tex.atlasInfo.texture;
   const glassMat = makeInteriorGlass();
@@ -75,7 +77,7 @@ export async function create(ctx) {
     // dust in the sunbeams around the hero bay (not on the low tier)
     if (hero && detail >= 0.8) {
       const seat = TRAIN.cameras.seat.pos;
-      dynamic.push({ car: i, ...makeMotes(ctx, u, Math.round(520 * detail), B.rng, { min: [-1.32, 1.5, seat[2] - 1.0], size: [1.7, 1.4, 2.6] }) });
+      dynamic.push({ car: i, ...makeMotes(ctx, u, Math.round(520 * detail), B.rng, { min: [HERO_SIDE < 0 ? -1.32 : -0.38, 1.5, seat[2] - 1.0], size: [1.7, 1.4, 2.6] }) });
     }
     for (const d of dynamic) if (d.car === i && d.object) g.add(d.object);
     scene.add(g); cars.push(g);

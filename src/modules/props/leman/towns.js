@@ -1,0 +1,196 @@
+// Léman props: the built-up areas of world.towns. City blocks (perimeter blocks with mansards) for Lausanne and
+// Geneva, terraced old-town rows for Nyon, free-standing Vaud houses for the villages and hamlets.
+import { makeRng } from '../../../core/noise.js';
+import { C } from '../kit.js';
+import { FS, LS } from './material.js';
+import { addBuilding } from './buildings.js';
+
+const CITY_WALLS = [0xe3d6ba, 0xd6c9ae, 0xcbc3b2, 0xe0cda2, 0xd5bfa6, 0xc6bfae, 0xe6dcc6, 0xd9c7b4, 0xbfc0b8, 0xdcc49c].map((h) => C(h));
+const HOUSE_WALLS = [0xece0c4, 0xe6d0ae, 0xe2c68a, 0xdad3c2, 0xdfc0a0, 0xe9e2d0, 0xd8c6a4, 0xcfd2c6, 0xe8cfa0].map((h) => C(h));
+const TOWN_WALLS = [0xe8dcc2, 0xe3c98e, 0xdcb694, 0xd6d0c0, 0xc9d0c2, 0xe6c3a4, 0xdbc7a0, 0xc8b8a0, 0xead9b6].map((h) => C(h));
+const TILE = [0x8c4a33, 0x7c4233, 0x9a5a3c, 0x6f3d30, 0x84503a, 0xa0603f].map((h) => C(h));
+const SLATE = [0x565c66, 0x4a4f58, 0x6a6f74, 0x5a5650].map((h) => C(h));
+
+const rectOut = (x, z, r, m) => Math.max(r.x0 - m - x, x - r.x1 - m, r.z0 - m - z, z - r.z1 - m);   // > 0 outside the rectangle grown by m
+
+export function buildTowns(L, parts) {
+  const { world, quality } = L.ctx;
+  const low = quality.level === 0;
+  const track = world.track;
+  const cv = {}, nr = {};
+  const list = [];                                         // published footprints { x, z, r, top }
+  const keepOut = [];
+  for (const lm of world.landmarks) if (!lm.onWater) keepOut.push({ x: lm.x, z: lm.z, r: lm.r + 3 });
+  const p = world.poi;
+  keepOut.push({ x: p.harbour.x - 12, z: p.harbour.z, r: 30 }, { x: p.horloge.x, z: p.horloge.z, r: 16 });
+  for (const k of (L.keepOut || [])) keepOut.push(k);
+
+  const railAt = (z) => track.pointAt(track.sAtZ(Math.max(world.track.zMin ?? -890, Math.min(world.track.zMax ?? 1890, z)))).y;
+
+  /** Can a w x d footprint stand at (x, z)? Returns { yBase, yBot, cap } or null. */
+  function site(x, z, w, d, yaw, town, o) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    let y0 = Infinity, y1 = -Infinity, cap = Infinity;
+    const hw = w / 2, hd = d / 2, rad = Math.hypot(hw, hd);
+    for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + rad * 0.8) return null;
+    if (world.inletMask(x, z) > 0) return null;
+    for (let i = 0; i < 5; i++) {
+      const lx = i === 4 ? 0 : (i === 0 || i === 3 ? -hw : hw), lz = i === 4 ? 0 : (i < 2 ? -hd : hd);
+      const px = x + lx * c + lz * s, pz = z - lx * s + lz * c;
+      if (world.shoreDist(px, pz) < (o.shore ?? 11)) return null;
+      for (const st of world.stations) {
+        if (rectOut(px, pz, st.yard, 7) < 0 || rectOut(px, pz, st.pad, 2.5) < 0 || rectOut(px, pz, st.platform, 4) < 0) return null;
+      }
+      track.nearest(px, pz, nr);
+      if (nr.found) {
+        const lat = nr.side * nr.dist;                     // + = lake side
+        if (lat > -15.5 && lat < 11.5) return null;
+      }
+      const h = world.height(px, pz);
+      if (h < 1.2) return null;
+      y0 = Math.min(y0, h); y1 = Math.max(y1, h);
+      cap = Math.min(cap, world.sunLimit(px, pz));
+    }
+    if (y1 - y0 > (o.maxDrop ?? 6)) return null;
+    world.cover(x, z, cv);
+    if (cv.town !== town.index) return null;
+    return { yBase: y1 + 0.12, yBot: y0 - 0.6, cap, urban: cv.urban };
+  }
+
+  /** Lake-view cap: buildings between the line and the lake stay under the sight line from the window seat. */
+  function viewCap(x, z, town, rng) {
+    const tx = track.xAtZ(Math.max(-880, Math.min(1880, z)));
+    const dLake = x - tx;
+    if (dLake < 0 || !town.view) return Infinity;
+    if (rng() < town.view.except) return Infinity;
+    return railAt(z) + 2.3 + town.view.lift - town.view.slope * dLake;
+  }
+
+  function put(b, o, town, rng, minStoreys) {
+    // fit under the sun limit and the view cap by dropping storeys
+    const roofH = o.roof === 'mansard' ? 3.6 : o.roof === 'flat' ? 0.4 : (o.roofH ?? Math.min(o.w, o.d) * 0.42);
+    const cap = Math.min(o.cap, viewCap(o.x, o.z, town, rng));
+    while (o.storeys >= minStoreys && o.yBase + o.storeys * o.storeyH + 0.35 + roofH > cap) o.storeys--;
+    if (o.storeys < minStoreys) return false;
+    const top = addBuilding(b, o);
+    list.push({ x: o.x, z: o.z, r: Math.hypot(o.w, o.d) / 2, top });
+    return true;
+  }
+
+  world.towns.forEach((town, index) => {
+    const rng = makeRng(L.seed + 311 * (index + 1));
+    const t = { ...town, index };
+    const kind = town.kind;
+    const b = parts(town.id);
+    if (kind === 'city') {
+      const far = town.id === 'rivegauche';
+      const yaw = far ? -0.62 : 0;
+      t.view = town.id === 'lausanne' ? { slope: 0.045, lift: 6, except: 0.12 } : town.id === 'geneve' ? { slope: 0.0, lift: 7.5, except: 0.2 } : null;
+      const BL = 56, BW = 34, ST = 11, dep = 11.5;                 // block length (along), width (across), street, building depth
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const nA = Math.ceil((town.rx + town.rz) / (BW + ST)), nL = Math.ceil((town.rx + town.rz) / (BL + ST));
+      for (let ia = -nA; ia <= nA; ia++) for (let il = -nL; il <= nL; il++) {
+        const jl = ((ia & 1) ? 0.5 : 0) * (BL + ST) * 0.6;
+        const lx = ia * (BW + ST) + (far ? 0 : 23), lz = il * (BL + ST) + jl;
+        const bx = town.x + lx * c + lz * s, bz = town.z - lx * s + lz * c;
+        const e = Math.hypot((bx - town.x) / (town.rx * 1.06), (bz - town.z) / (town.rz * 1.06));
+        const r0 = rng(), r1 = rng(), r2 = rng(), r3 = rng();
+        if (e > 1.08) continue;
+        if (r0 < 0.07) continue;                                   // a square, a park
+        const tx = track.xAtZ(Math.max(-880, Math.min(1880, bz)));
+        const dTrack = Math.abs(bx - tx);
+        const front = far ? world.shoreDist(bx, bz) < 75 : false;
+        const detail = far ? front : (dTrack < 170 || (bx > tx && dTrack < 300));
+        if (low && !detail && r1 < 0.45) continue;
+        if (!detail && e > 0.6 && r1 < (e - 0.6) * 1.6) continue;  // thins out towards the edge
+        const baseSt = far ? 5 : 4 + (r2 < 0.55 ? 1 : 0) + (r2 < 0.12 ? 1 : 0) - (e > 0.8 ? 1 : 0);
+        const mans = r3 < 0.72;
+        const slate = SLATE[(rng() * SLATE.length) | 0], tile = TILE[(rng() * TILE.length) | 0];
+        // the two long rows
+        for (const side of [-1, 1]) {
+          const nSeg = detail ? 2 + (rng() < 0.5 ? 1 : 0) : 1;
+          let z0 = -BL / 2;
+          for (let k = 0; k < nSeg; k++) {
+            const len = k === nSeg - 1 ? BL / 2 - z0 : (BL / nSeg) * (0.8 + 0.4 * rng());
+            const sl = z0 + len / 2; z0 += len;
+            const px = lx + side * (BW / 2 - dep / 2), pz = lz + sl;
+            const wx = town.x + px * c + pz * s, wz = town.z - px * s + pz * c;
+            const st = site(wx, wz, dep, len, yaw, t, { maxDrop: 7 });
+            const wallC = CITY_WALLS[(rng() * CITY_WALLS.length) | 0], q = rng(), sd = rng() * 3999;
+            if (!st) continue;
+            put(b, {
+              x: wx, z: wz, w: dep, d: len, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
+              storeys: baseSt + (q < 0.25 ? -1 : q > 0.85 ? 1 : 0), storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd,
+              lit: far ? 0.3 : 0.17, roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4,
+              chimneys: detail ? 2 + ((q * 10) | 0) % 2 : 0, rng,
+            }, t, rng, 2);
+          }
+        }
+        // the two ends of the block
+        if (detail) for (const end of [-1, 1]) {
+          const wEnd = BW - 2 * dep;
+          const px = lx, pz = lz + end * (BL / 2 - dep / 2);
+          const wx = town.x + px * c + pz * s, wz = town.z - px * s + pz * c;
+          const st = site(wx, wz, wEnd, dep, yaw, t, { maxDrop: 7 });
+          const wallC = CITY_WALLS[(rng() * CITY_WALLS.length) | 0], sd = rng() * 3999;
+          if (!st) continue;
+          put(b, {
+            x: wx, z: wz, w: wEnd, d: dep, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
+            storeys: baseSt, storeyH: 3.15, bay: 2.7, wall: wallC, style: FS.CITY, seed: sd, lit: 0.17,
+            roof: mans ? 'mansard' : 'hip', roofCol: tile, roofH: 3.4, slate, eaves: 0.4, chimneys: 1, rng, skipWalls: 2 | 8,
+          }, t, rng, 2);
+        }
+      }
+    } else if (kind === 'town') {
+      // old town: terraces of narrow houses, 3-4 storeys, steep tiled roofs, ridge along the street
+      const yaw = 0.12, c = Math.cos(yaw), s = Math.sin(yaw);
+      const RL = 34, RW = 24;
+      const nA = Math.ceil(town.rx / RW) + 1, nL = Math.ceil(town.rz / RL) + 1;
+      for (let ia = -nA; ia <= nA; ia++) for (let il = -nL; il <= nL; il++) {
+        const lx = ia * RW + (rng() - 0.5) * 4, lz = il * RL + ((ia & 1) ? RL / 2 : 0);
+        const rowYaw = yaw + (rng() - 0.5) * 0.16 + (rng() < 0.2 ? Math.PI / 2 : 0);
+        const n = 2 + ((rng() * 3) | 0), depth = 9.5 + rng() * 2.5;
+        let off = -RL / 2 + 2;
+        const cr = Math.cos(rowYaw), sr = Math.sin(rowYaw);
+        const bx = town.x + lx * c + lz * s, bz = town.z - lx * s + lz * c;
+        if (rng() < 0.1) continue;
+        for (let k = 0; k < n; k++) {
+          const len = 6.5 + rng() * 4.5;
+          const pz = off + len / 2; off += len;
+          const wx = bx + pz * sr, wz = bz + pz * cr;
+          const wallC = TOWN_WALLS[(rng() * TOWN_WALLS.length) | 0], tile = TILE[(rng() * TILE.length) | 0], q = rng(), sd = rng() * 3999;
+          if (off > RL / 2 + 1) break;
+          const st = site(wx, wz, depth, len, rowYaw, t, { maxDrop: 5, shore: 9 });
+          if (!st || st.urban < 0.25 + 0.5 * q) continue;
+          put(b, {
+            x: wx, z: wz, w: depth, d: len, yaw: rowYaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
+            storeys: 3 + (q > 0.6 ? 1 : 0) - (q < 0.15 ? 1 : 0), storeyH: 2.85, bay: 2.3, wall: wallC, style: FS.HOUSE, seed: sd, lit: 0.3,
+            roof: 'gable', roofCol: tile, roofH: depth * (0.40 + 0.1 * rng()), eaves: 0.45, chimneys: 1, rng, across: len < depth,
+          }, t, rng, 2);
+        }
+      }
+    } else {
+      // village / hamlet: free-standing Vaud houses with broad hipped roofs
+      const hamlet = kind === 'hamlet';
+      const cell = hamlet ? 24 : 19;
+      const yaw0 = town.id === 'morges' ? 0.25 : town.id === 'cote' ? -0.15 : 0.5;
+      const n = Math.ceil(Math.max(town.rx, town.rz) / cell) + 1;
+      for (let ia = -n; ia <= n; ia++) for (let il = -n; il <= n; il++) {
+        const x = town.x + ia * cell + (rng() - 0.5) * cell * 0.5, z = town.z + il * cell + (rng() - 0.5) * cell * 0.5;
+        const w = 8.5 + rng() * 3.5, d = 10 + rng() * 6;
+        const yaw = yaw0 + (rng() < 0.3 ? Math.PI / 2 : 0) + (rng() - 0.5) * 0.3;
+        const q = rng(), sd = rng() * 3999;
+        const wallC = HOUSE_WALLS[(rng() * HOUSE_WALLS.length) | 0], tile = TILE[(rng() * TILE.length) | 0];
+        const st = site(x, z, w, d, yaw, t, { maxDrop: 4, shore: 12 });
+        if (!st || st.urban < (hamlet ? 0.35 : 0.2) + 0.6 * q) continue;
+        const gable = rng() < 0.35;
+        put(b, {
+          x, z, w, d, yaw, yBase: st.yBase, yBot: st.yBot, cap: st.cap,
+          storeys: 2 + (q < 0.2 && !hamlet ? 1 : 0), storeyH: 2.75, bay: 2.4, wall: wallC, style: FS.HOUSE, seed: sd, lit: 0.34,
+          roof: gable ? 'gable' : 'hip', hip: 0.75, roofCol: tile, roofH: w * (0.40 + 0.08 * rng()), eaves: 0.7, chimneys: 1, rng,
+        }, t, rng, 1);
+      }
+    }
+  });
+  return list;
+}

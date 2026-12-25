@@ -6,9 +6,13 @@
 // If the real sea cannot be built (e.g. no float render targets), a plain reflective sheet takes its place.
 import * as THREE from 'three';
 import { createSea } from './ocean/sea.js';
+import { createLake } from './ocean/lake.js';
+import { waterKind } from './ocean/profile.js';
 
 export async function create(ctx) {
   try {
+    // the Léman route has a lake (ocean/lake.js); the coast keeps the sea, untouched
+    if (waterKind(ctx.world) === 'lake') return await createLake(ctx);
     return await createSea(ctx);
   } catch (err) {
     console.error('[ocean] falling back to the flat sea:', err);

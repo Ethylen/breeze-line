@@ -3,7 +3,7 @@
 //   audio/samples.js      pre-rendered material: noise beds, impulse response, one-shots (load time)
 //   audio/dsp.js          the small offline DSP toolbox used by samples.js
 //   audio/engine.js       master chain, inside/outside perspective buses, ride-time event timeline
-//   audio/environment.js  surf, wind, foliage, gulls, crickets, chapel bell
+//   audio/environment.js  surf (or lake lapping), wind, foliage, gulls, crickets, chapel bell
 //   audio/trainsound.js   hum, HVAC, doors, horn, traction, rolling, rail joints, viaduct, masts, brakes
 //   audio/music.js        the quiet generative pad + plucked notes
 //   audio/radio.js        optional music from YouTube (Lofi Girl) in its own visible player
@@ -24,6 +24,8 @@ export async function create(ctx) {
   const { app, CONFIG, TRAIN, world, ride } = ctx;
   let ac = null, engine = null, listener = null, samples = null;
   let radio = null;
+  // the Léman route: lake lapping instead of surf, welded rail, the three-note station jingle
+  const lake = (ctx.route?.water ?? CONFIG.route?.water) === 'lake';
   // mixer: slider positions 0..1, remembered on this device
   const levels = { effects: CONFIG.audio.effects, music: CONFIG.audio.music };
   try {
@@ -86,6 +88,7 @@ export async function create(ctx) {
       doorTravel: CONFIG.ride.doorsCloseEnd - CONFIG.ride.doorsCloseStart,
       doorOpenTravel: CONFIG.ride.doorsOpenEnd - CONFIG.ride.doorsOpenStart,
       lowTier: ctx.quality.level === 0,
+      lake,
     }, () => new Promise((r) => setTimeout(r, 0)));
     // hand the data to AudioBuffers now (possible without a context), so the first click stays light
     try { for (const k of Object.keys(samples)) samples[k] = Array.isArray(samples[k]) ? samples[k].map((x) => toAudioBuffer(x)) : toAudioBuffer(samples[k]); }
@@ -97,7 +100,7 @@ export async function create(ctx) {
     try {
       ac = new AC({ latencyHint: 'interactive' });
       engine = createEngine(ac, samples, {
-        TRAIN, world, CONFIG, ride, seed: CONFIG.seed, lowTier: ctx.quality.level === 0,
+        TRAIN, world, CONFIG, ride, seed: CONFIG.seed, lowTier: ctx.quality.level === 0, lake,
         masts: ctx.shared.track && ctx.shared.track.masts,
         deferReverb: true,
       });

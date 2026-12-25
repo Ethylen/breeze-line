@@ -14,11 +14,20 @@ export const END_Z = TRAIN.carLength / 2 - 0.085;            // lining of a gang
 export const CAB_Z = TRAIN.carLength / 2 - TRAIN.cabLength;  // 6.7: cab bulkhead
 export const GANGWAY = { halfW: 0.60, y1: 3.04 };
 
-export const COL = {
+const COAST_COL = {
   wall: hex('#b9b5ab'), wallLow: hex('#a5a299'), ceiling: hex('#c2c0b9'), floor: hex('#474d55'),
   frame: hex('#85878a'), rubber: [0.012, 0.012, 0.013], anth: hex('#2b2d31'), dark: hex('#1a1b1e'),
   alu: [0.78, 0.78, 0.76], yellow: hex('#e2a400'), endWall: hex('#a79c8c'), led: [1.0, 0.93, 0.80],
   shellPlastic: hex('#4b4e54'), white: [0.8, 0.8, 0.8],
+};
+// The Léman route dresses the same lining in the colours of its skin (light grey walls, pale ceiling, yellow rails).
+const SK = (TRAIN.skin && TRAIN.skin.interior) || null;
+const tone = (h, k) => hex(h).map((c) => c * k);
+export const COL = !SK ? COAST_COL : {
+  ...COAST_COL,
+  wall: tone(SK.wall, 0.74), wallLow: tone(SK.wall, 0.64), ceiling: tone(SK.ceiling, 0.76), floor: hex(SK.floor),
+  frame: hex(SK.trim), yellow: hex(SK.handrail), endWall: tone(SK.wall, 0.66), shellPlastic: tone(SK.trim, 0.42),
+  table: tone(SK.tableTop, 0.80), panel: tone(SK.seatFabricAlt, 0.80),
 };
 export const ALU = { color: COL.alu, rough: 0.34, metal: 1, surf: SURF.BRUSHED };
 

@@ -40,21 +40,21 @@ const COARSE = { cs: 1, fs: 1, ss: 1 };
  * The coarsest closed version of a seat (about 130 triangles). With a style it is the far-away seat of
  * the low tier; without, the stand-in that is rendered into the shadow map instead of the real seats.
  */
-export function buildSeatCoarse(atlas = null, tint = [1.35, 1.35, 1.35]) {
+export function buildSeatCoarse(atlas = null, tint = [1.35, 1.35, 1.35], coverRect = 'headcover') {
   const S = new Mesher();
   const fabric = atlas ? { color: tint, rough: 0.9, surf: SURF.FABRIC, ao: (x, y) => 0.5 + 0.5 * sat((y - 0.42) / 0.3) } : {};
   S.add(loft([BACK[0], BACK[2], BACK[4], BACK[7], BACK[9]], COARSE), null, fabric);
   S.add(loft([CUSHION[1], CUSHION[3]], COARSE), CUSHION_XF, fabric);
   if (atlas) {
     const c = [BACK[5], BACK[6], BACK[8]].map((r) => ({ ...r, hd: r.hd + 0.004, hw: r.hw + 0.004 }));
-    S.add(loft(c, { ...COARSE, fs: 2, part: 'front' }), null, { color: [0.9, 0.9, 0.9], rough: 0.88, surf: SURF.ATLAS, uvRect: atlas.rect('headcover') });
+    S.add(loft(c, { ...COARSE, fs: 2, part: 'front' }), null, { color: [0.9, 0.9, 0.9], rough: 0.88, surf: SURF.ATLAS, uvRect: atlas.rect(coverRect) });
   }
   return S;
 }
 
 /** One seat (cushion, backrest skin, back shell, headrest cover). lod 0..2 (-1: see buildSeatCoarse). */
-export function buildSeat(lod, atlas, tint = [1.35, 1.35, 1.35]) {
-  if (lod < 0) return buildSeatCoarse(atlas, tint);
+export function buildSeat(lod, atlas, tint = [1.35, 1.35, 1.35], coverRect = 'headcover') {
+  if (lod < 0) return buildSeatCoarse(atlas, tint, coverRect);
   const S = new Mesher();
   const seg = lod >= 2 ? { cs: 3, fs: 4, ss: 1 } : lod === 1 ? { cs: 2, fs: 2, ss: 1 } : { cs: 1, fs: 2, ss: 1 };
   const fabric = { color: tint, rough: 0.9, surf: SURF.FABRIC };
@@ -66,7 +66,7 @@ export function buildSeat(lod, atlas, tint = [1.35, 1.35, 1.35]) {
   // headrest cover (antimacassar) with the operator's logo
   const cover = BACK.slice(5, 9).map((r) => ({ ...r, hd: r.hd + 0.004, hw: r.hw + 0.004, bulge: r.bulge + 0.001 }));
   cover.unshift({ ...cover[0], y: 1.035, zc: 0.0825, hd: 0.0515, hw: 0.2225, bulge: 0.012 });
-  S.add(loft(lod === 0 ? [cover[0], cover[2], cover[4]] : cover, { ...seg, part: 'front' }), null, { color: [0.9, 0.9, 0.9], rough: 0.88, surf: SURF.ATLAS, uvRect: atlas.rect('headcover'), ao: 0.97 });
+  S.add(loft(lod === 0 ? [cover[0], cover[2], cover[4]] : cover, { ...seg, part: 'front' }), null, { color: [0.9, 0.9, 0.9], rough: 0.88, surf: SURF.ATLAS, uvRect: atlas.rect(coverRect), ao: 0.97 });
   // cushion: a pillow with a waterfall front, tilted back a little
   const cushion = CUSHION;
   S.add(loft(lod === 0 ? cushion.filter((r, i) => i !== 1) : cushion, { ...seg, capBottom: false }), CUSHION_XF,

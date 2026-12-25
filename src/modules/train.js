@@ -22,13 +22,15 @@ import { PART, LAMP, NDECAL, makePaintMaterial, makeDetailMaterial, makeGlassMat
 import { buildShell } from './train/shell.js';
 import { buildFittings, PANTO, noseLamps } from './train/fittings.js';
 import { buildBogieGeometry, buildWheelsetGeometry } from './train/bogie.js';
+import { resolveLivery, liveryDecals } from './train/livery.js';
 
 const HEAD_Y = 1.235;                        // lamp cluster height on the cab front (see fittings.js)
 
 export async function create(ctx) {
   const { scene, TRAIN, quality, CONFIG } = ctx;
   const level = quality.level;
-  const atlas = makeAtlas(quality);
+  const livery = resolveLivery(TRAIN);           // null on the coast: the built-in red livery
+  const atlas = makeAtlas(quality, livery);
   const rects = atlas.rects;
   const cars = [], meshes = [], carUniforms = [];
   const state = { fakeInterior: 1, fakeAuto: true, interiorLight: 1 };
@@ -46,7 +48,11 @@ export async function create(ctx) {
       uFrontDecalUV: { value: new THREE.Vector4(...rects.cabNumber) },
       uGlass: { value: new THREE.Vector4(1, 1, 0, 0) },
     };
-    setDecals(uniforms, i, rects, TRAIN);
+    if (livery) {
+      const fc = livery.firstClass;
+      uniforms.uLivery = { value: new THREE.Vector4(fc ? fc.z0 : 0, fc ? fc.z1 : 0, fc && fc.car === i ? 1 : 0, 0) };
+    }
+    setDecals(uniforms, i, rects, TRAIN, livery);
     carUniforms.push(uniforms);
 
     const B = { paint: new Builder(), detail: new Builder(), glass: new Builder() };
@@ -59,7 +65,7 @@ export async function create(ctx) {
     g.matrixAutoUpdate = false;
     const car = { uniforms };
     const depth = makeRigDepthMaterial(uniforms);
-    const paint = new THREE.Mesh(B.paint.build(), makePaintMaterial(ctx, atlas, car));
+    const paint = new THREE.Mesh(B.paint.build(), makePaintMaterial(ctx, atlas, car, livery));
     const detail = new THREE.Mesh(B.detail.build(), makeDetailMaterial(ctx, atlas, uniforms));
     const glass = new THREE.Mesh(B.glass.build(), makeGlassMaterial(ctx, car));
     for (const m of [paint, detail]) { m.castShadow = m.receiveShadow = true; m.customDepthMaterial = depth; }
@@ -172,12 +178,13 @@ export async function create(ctx) {
 }
 
 /** Lettering on the body sides: [atlas tile, z centre on +X side, z centre on -X side, y centre, height]. */
-function setDecals(uniforms, car, rects, TRAIN) {
+function setDecals(uniforms, car, rects, TRAIN, livery) {
   const list = [];
   const aspect = (r) => ((r[2] - r[0]) * 2048) / ((r[3] - r[1]) * 1024);
   const add = (name, zL, zR, y, h) => list.push({ r: rects[name], zL, zR, y, hh: h / 2, hw: h * aspect(rects[name]) / 2 });
   const cabSign = TRAIN.hasCab(car, 1) ? 1 : TRAIN.hasCab(car, -1) ? -1 : 0;
-  if (cabSign === 0) {
+  if (livery) liveryDecals(livery, car, TRAIN, add);
+  else if (cabSign === 0) {
     add('wordmark', 0, 0, 1.34, 0.36);
     add('two', 4.42, -4.42, 1.36, 0.22); add('two', -4.42, 4.42, 1.36, 0.22);
     add('bike', 6.72, 6.72, 1.52, 0.17);
@@ -188,7 +195,7 @@ function setDecals(uniforms, car, rects, TRAIN) {
     add('two', 4.42, -4.42, 1.36, 0.22); add('two', -4.42, 4.42, 1.36, 0.22);
     add('wheelchair', -cabSign * 6.72, -cabSign * 6.72, 1.52, 0.17);
   }
-  add('data' + car, -2.6, 2.6, 1.045, 0.05);
+  if (!livery) add('data' + car, -2.6, 2.6, 1.045, 0.05);
   list.slice(0, NDECAL).forEach((d, k) => {
     uniforms.uDecalA.value[k].set(d.zL, d.zR, d.y, 1);
     uniforms.uDecalB.value[k].set(d.hw, d.hh, 0, 0);

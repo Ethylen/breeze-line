@@ -119,10 +119,16 @@ export function createDome(ctx, clouds, shift) {
 /**
  * Renders the sky (with clouds, WITHOUT the sun disc: the DirectionalLight provides the sun's highlight)
  * into a cube render target.  Below the horizon it paints a rough impression of the sea and the land so
- * that reflections on the underside of things are not just "more sky".
+ * that reflections on the underside of things are not just "more sky".  The water side follows world.waterSide.
  */
 export function renderSkyCube(ctx, clouds, shift, size) {
   const { renderer } = ctx;
+  // Which side the water is on, and what the land looks like from below (route-resolved; the coast strings are
+  // the original shader text). Léman: the lake on +X, deep blue; vineyards, meadows and gravel on -X.
+  const lake = ctx.world && ctx.world.waterSide === 1;
+  const WATER = lake ? 'vec3(0.012, 0.034, 0.070)' : 'vec3(0.010, 0.040, 0.060)';
+  const LAND = lake ? 'vec3(0.185, 0.200, 0.095)' : 'vec3(0.34, 0.27, 0.17)';
+  const LANDWARD = lake ? '-dir.x' : 'dir.x';
   const cubeRT = new THREE.WebGLCubeRenderTarget(size, {
     type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace,
     generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
@@ -146,10 +152,10 @@ export function renderSkyCube(ctx, clouds, shift, size) {
           // sea on the -X side (dark, with the sunset mirrored in it), warm sand and dune grass on the +X side
           vec3 mirrored = blSkyColor(vec3(dir.x, -dir.y, dir.z));
           float fres = 0.04 + 0.96 * pow(1.0 - min(-dir.y, 1.0), 5.0);
-          vec3 sea = mix(vec3(0.010, 0.040, 0.060), mirrored, fres);
+          vec3 sea = mix(${WATER}, mirrored, fres);
           float sunGround = max(BL_SUN_DIR.y, 0.0) * BL_SUN_INTENSITY;
-          vec3 land = vec3(0.34, 0.27, 0.17) * (BL_SUN_COLOR * sunGround * 0.32 + blSkyColor(vec3(0.0, 1.0, 0.0)) * 1.6 + 0.05);
-          vec3 ground = mix(sea, land, smoothstep(-0.35, 0.25, dir.x / max(length(dir.xz), 1e-4)));
+          vec3 land = ${LAND} * (BL_SUN_COLOR * sunGround * 0.32 + blSkyColor(vec3(0.0, 1.0, 0.0)) * 1.6 + 0.05);
+          vec3 ground = mix(sea, land, smoothstep(-0.35, 0.25, ${LANDWARD} / max(length(dir.xz), 1e-4)));
           col = mix(col, ground, smoothstep(0.0, -0.03, dir.y));
         }
         gl_FragColor = vec4(min(col, vec3(48.0)), 1.0);

@@ -17,7 +17,7 @@ import { terrainShaderCommon } from './material.js';
  * the rest keeps smooth normals, accumulated per position because the icosphere duplicates its vertices.
  * `angular` 0..1: how much of the surface is fracture faces (boulders on a beach are rounder than crags).
  */
-function makeRockGeometry(THREE, detail, seed, angular = 0.6) {
+export function makeRockGeometry(THREE, detail, seed, angular = 0.6) {
   const rng = makeRng(seed);
   const geo = new THREE.IcosahedronGeometry(1, detail);
   const pos = geo.attributes.position;
@@ -75,7 +75,7 @@ function makeRockGeometry(THREE, detail, seed, angular = 0.6) {
   return geo;
 }
 
-function createRockMaterial({ THREE, GLSL, groundUniforms }) {
+export function createRockMaterial({ THREE, GLSL, groundUniforms }) {
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   material.name = 'terrain-rock';
   material.onBeforeCompile = (shader) => {

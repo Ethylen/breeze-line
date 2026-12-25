@@ -69,7 +69,16 @@ function stationList(track, tol, minStep, maxStep, breaks) {
   return out;
 }
 
-export function buildPermanentWay(ctx, tex, zones) {
+/**
+ * route (optional, see routes.js): per-route parameters. Without it the builder does exactly what the coast needs.
+ *   sand: false          no wind-blown beach sand on the bed
+ *   lowTrim: [a, b]      low tier: sleepers only between s = a and s = length - b
+ *   sleeperRange: [a, b] other tiers: sleepers only between s = a and s = b (default: the whole line)
+ *   breaks: [s, ...]     extra forced cross-sections
+ *   leftOpen, leftDeck   ballast half profiles for the -l side (a second track there shares the six-foot)
+ *   extra(env)           -> { ballast(bal), rails(rails, prof, isBreak), sleepers() } further tracks (see secondary.js)
+ */
+export function buildPermanentWay(ctx, tex, zones, route = null) {
   const { world, CONFIG, GLSL, quality } = ctx;
   const track = world.track, L = track.length;
   const level = quality.level;
@@ -83,10 +92,12 @@ export function buildPermanentWay(ctx, tex, zones) {
   const bridgeW = (s) => inRange(s, zones.bridge.a, zones.bridge.b, 1.2);
   const platformW = (s) => { let w = 0; for (const p of zones.platforms) w = Math.max(w, inRange(s, p.s0, p.s1, 1.5)); return w; };
   const standW = (s) => { let w = 0; for (const p of zones.stands) w = Math.max(w, inRange(s, p.s0, p.s1, 9)); return w; };
-  const sandW = (x, z) => 1 - smooth(34, 92, world.shoreDist(x, z));
+  const sandOn = !route || route.sand !== false;
+  const sandW = (x, z) => (sandOn ? 1 - smooth(34, 92, world.shoreDist(x, z)) : 0);
 
   const breaks = [zones.bridge.a - 1.2, zones.bridge.a, zones.bridge.b, zones.bridge.b + 1.2];
   for (const p of zones.platforms) breaks.push(p.s0 - 1.5, p.s0, p.s1, p.s1 + 1.5);
+  if (route && route.breaks) breaks.push(...route.breaks);
   const stations = stationList(track, level === 0 ? 0.005 : 0.002, level === 0 ? 2.4 : 1.2, 9.6, breaks);
 
   // =============================================================================================
@@ -97,6 +108,7 @@ export function buildPermanentWay(ctx, tex, zones) {
   const DECK = [[0, -0.224, 1], [0.76, -0.216, 1], [1.5, -0.205, 1], [2.0, -0.212, 1], [2.45, -0.215, 0], [2.67, -0.217, 0], [2.67, -0.95, 0]];
   const PLAT = [[0, -0.224, 1], [0.76, -0.216, 1], [1.36, -0.202, 1], [1.575, -0.206, 1], [1.60, -0.72, 0], [1.63, -0.742, 0], [1.66, -1.3, 0]];
   const NP = OPEN.length;
+  const OPENL = (route && route.leftOpen) || OPEN, DECKL = (route && route.leftDeck) || DECK;   // -l side
   const bal = new MeshBuilder({ position: 3, uv: 2, aTrack: 2, aSun: 3, aMask: 4 });
   const ring = new Array(2 * NP - 1);
   let prevRing = null;
@@ -112,11 +124,12 @@ export function buildPermanentWay(ctx, tex, zones) {
     pts.length = 0;
     for (let j = -(NP - 1); j <= NP - 1; j++) {
       const a = Math.abs(j), side = j < 0 ? -1 : 1;
-      let l = OPEN[a][0], y = OPEN[a][1];
-      if (wb > 0) { l = lerp(l, DECK[a][0], wb); y = lerp(y, DECK[a][1], wb); }
+      const OP = side < 0 ? OPENL : OPEN, DK = side < 0 ? DECKL : DECK;
+      let l = OP[a][0], y = OP[a][1];
+      if (wb > 0) { l = lerp(l, DK[a][0], wb); y = lerp(y, DK[a][1], wb); }
       if (side > 0 && wp > 0) { l = lerp(l, PLAT[a][0], wp); y = lerp(y, PLAT[a][1], wp); }
       l *= side;
-      if (OPEN[a][2]) P.copy(F.pos).addScaledVector(F.left, l).addScaledVector(F.up, y);
+      if (OP[a][2]) P.copy(F.pos).addScaledVector(F.left, l).addScaledVector(F.up, y);
       else P.copy(F.pos).addScaledVector(leftH, l).addScaledVector(UP, y);
       pts.push(P.x, P.y, P.z);
     }
@@ -141,6 +154,11 @@ export function buildPermanentWay(ctx, tex, zones) {
     if (prevRing) for (let j = 0; j < 2 * NP - 2; j++) bal.quad(prevRing[j], ring[j], ring[j + 1], prevRing[j + 1]);
     prevRing = ring.slice();
   }
+  // further tracks (second main track, station sidings): appended to the same meshes
+  const extra = route && route.extra
+    ? route.extra({ ctx, track, zones, stations, sun, level, bridgeW, platformW, standW, profiles: { OPEN, DECK, PLAT }, RAIL_X, SLEEPER_PITCH, BALLAST_TILE })
+    : null;
+  if (extra) extra.ballast(bal);
   const ballastGeo = bal.build({ normals: true });
   const ballastMat = patchMaterial(new THREE.MeshStandardMaterial({
     map: tex.ballast.map, normalMap: tex.ballast.normalMap, normalScale: new THREE.Vector2(1.0, 1.0),
@@ -251,6 +269,7 @@ export function buildPermanentWay(ctx, tex, zones) {
       prev = cur;
     }
   }
+  if (extra) extra.rails(rails, prof, isBreak, INCL);
   const railMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 1.0 }), 'bl-rail', {
     vPars: /* glsl */`
       attribute vec4 aProf; attribute vec3 aTan;
@@ -476,7 +495,9 @@ export function buildPermanentWay(ctx, tex, zones) {
   });
 
   // instance transforms for every sleeper on the line
-  const sMin = level === 0 ? 430 : 0, sMax = level === 0 ? L - 330 : L;
+  const trim = (route && route.lowTrim) || [430, 330];
+  const full = (route && route.sleeperRange) || [0, L];        // where the line has sleepers on the upper tiers
+  const sMin = level === 0 ? trim[0] : full[0], sMax = level === 0 ? L - trim[1] : full[1];
   const kMin = Math.ceil(sMin / SLEEPER_PITCH), kMax = Math.floor(sMax / SLEEPER_PITCH);
   const count = kMax - kMin + 1;
   const allM = new Float32Array(count * 16), allInfo = new Float32Array(count * 4);
@@ -506,6 +527,21 @@ export function buildPermanentWay(ctx, tex, zones) {
   near.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   near.name = 'sleepers-detail'; near.receiveShadow = true; near.frustumCulled = false;
   group.add(near);
+
+  // sleepers of the further tracks: never under the camera, and only 3 cm proud of the ballast: just their tops
+  const ex = extra ? extra.sleepers() : null;
+  if (ex && ex.n > 0) {
+    const mb = new MeshBuilder(sleeperAttrs);
+    const e = { color: [1, 1, 1], aMat: -1 };
+    const X = 1.3, yt = -0.188, wt = 0.118;
+    quadUV(mb, [-X, yt, wt], [X, yt, wt], [X, yt, -wt], [-X, yt, -wt], e, uvTop);
+    const geo2 = mb.build();
+    geo2.setAttribute('aInfo', new THREE.InstancedBufferAttribute(ex.info, 4));
+    const far = new THREE.InstancedMesh(geo2, sleeperMat, ex.n);
+    far.instanceMatrix.array.set(ex.M); far.instanceMatrix.needsUpdate = true;
+    far.name = 'sleepers-2'; far.receiveShadow = true; far.frustumCulled = false;
+    group.add(far);
+  }
 
   // ---- per-frame: slide the detailed pool along the line to stay under the camera ------------------
   const nearQ = {}, fwd = new THREE.Vector3(), tanv = new THREE.Vector3();

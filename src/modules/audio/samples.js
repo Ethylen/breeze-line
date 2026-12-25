@@ -205,6 +205,33 @@ function chime() {
 }
 
 /**
+ * The Léman route's jingle, after the Swiss station chime that spells the railway's initials: C - F - F.
+ * Played on a vibraphone with soft mallets: a pure fundamental, the bar's second mode two octaves up, a touch
+ * of the third, a breath of motor tremolo, and the last F sustained over its lower octave.
+ */
+function chimeCff() {
+  const out = new Float32Array(Math.floor(LR * 4.2));
+  // `since`: when the same bar was struck before (s). The new stroke is added in phase with what still rings,
+  // otherwise the two would partly cancel and the repeated note would come out weaker than the first.
+  const note = (f, at, a, tau, since = at) => {
+    const i0 = Math.floor(at * LR), lag = (i0 - Math.floor(since * LR)) / LR;
+    const part = (freq, amp, t, ph = 0) => addPartial(out, i0, freq, amp, t, LR, ph + TAU * freq * lag);
+    part(f, a, tau); part(f * 1.0022, a * 0.35, tau * 0.9, 1.1);                          // slow beat = shimmer
+    part(f * 4.0, a * 0.16, tau * 0.22, 0.4); part(f * 9.9, a * 0.035, tau * 0.05);     // the bar's upper modes
+    part(f * 2.0, a * 0.05, tau * 0.5, 2.0);
+  };
+  note(523.25, 0, 0.50, 0.62);                                              // C5
+  note(698.46, 0.34, 0.46, 0.70);                                           // F5
+  note(698.46, 0.68, 0.21, 1.05, 0.34); note(349.23, 0.68, 0.20, 1.25);     // F5 again (+ F4 underneath)
+  // soft felt mallets: no click, the note blooms in a few milliseconds
+  const n = out.length, soft = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const t = i / LR; soft[i] = out[i] * (1 + 0.07 * Math.sin(TAU * 5.3 * t)); }
+  biquad(soft, 'lowpass', 5200, 0.6, LR);
+  biquad(soft, 'highpass', 240, 0.7, LR);   // ceiling loudspeakers
+  return toPeak(fadeEdges(soft, 12, 3000), 0.6);
+}
+
+/**
  * A small chapel bell, struck once.  Prime on B4 so that its minor-third "tierce" (D5), quint (F#5)
  * and nominal (B5) all sit inside the D major pentatonic of the music.  Each mode is a slowly
  * beating doublet, as in a real cast bell.
@@ -296,7 +323,7 @@ function crickets(rng, seconds) {
 
 /**
  * Render everything. `yieldFn` is awaited between groups so the loading screen keeps painting.
- * opts: { seed, doorTravel (s), lowTier }
+ * opts: { seed, doorTravel (s), lowTier, lake (the Léman route: the C - F - F jingle instead of the coast chime) }
  */
 export async function renderSamples(opts = {}, yieldFn = null) {
   const rng = makeRng((opts.seed || 1) ^ 0x5eed);
@@ -315,7 +342,7 @@ export async function renderSamples(opts = {}, yieldFn = null) {
   await pause();
   S.horn = mono(horn(), LR);
   S.hiss = mono(airHiss(rng));
-  S.chime = mono(chime(), LR);
+  S.chime = mono(opts.lake ? chimeCff() : chime(), LR);
   S.bell = mono(bell(), LR);
   await pause();
   S.pluck = PLUCK_BASES.map((f) => mono(pluck(rng, f), LR));
