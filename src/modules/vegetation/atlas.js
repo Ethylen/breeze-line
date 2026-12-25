@@ -29,9 +29,70 @@ function inTile(g, x0, y0, w, h, fn) {
   g.restore();
 }
 
+// Alpha level at which leaves are cut out; the shaders (vegCoverage) use the same value.
+export const ALPHA_CUT = 0.42;
+const MIN_TILE = 8;                                    // smallest tile in the mip chain, texels
+
+// Mip chain for alpha-tested tiles. Plain averaging turns a small tile into one even grey, which an alpha
+// test shows either as nothing or as a solid rectangle (dark squares on the horizon). So: every tile is
+// filtered on its own (no bleeding from its neighbours), value and occlusion are weighted by coverage
+// (the accent is not: thin seed heads and flowers should fade out with distance, not take over), and the alpha of
+// each level is rescaled until the same share of the tile passes the cut as in the full-size painting.
+//   grow   extra share per level (thin blades and leaflets would look bald if they only kept their area)
+//   round  number of leading tiles whose corners are rounded off, more so in the small levels: seen from
+//          afar a bush is a heap of these cards and must not show their rectangular outline
+function coverageMips(base, w, h, tilesX, tilesY, { grow = 0, round = 0 } = {}) {
+  const levels = [{ data: base, width: w, height: h }];
+  const cut = ALPHA_CUT * 255;
+  const share = (data, lw, tw, th, tx, ty, scale) => {
+    let n = 0;
+    for (let y = ty * th; y < (ty + 1) * th; y++) for (let x = tx * tw; x < (tx + 1) * tw; x++) if (data[(y * lw + x) * 4 + 3] * scale > cut) n++;
+    return n / (tw * th);
+  };
+  const target = [];
+  for (let ty = 0; ty < tilesY; ty++) for (let tx = 0; tx < tilesX; tx++) target.push(share(base, w, w / tilesX, h / tilesY, tx, ty, 1));
+  let src = new Float32Array(base), sw = w, sh = h, level = 0;
+  while (sw / tilesX / 2 >= MIN_TILE && sh / tilesY / 2 >= MIN_TILE) {
+    const dw = sw / 2, dh = sh / 2, dst = new Float32Array(dw * dh * 4);
+    for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
+      const o = (y * dw + x) * 4;
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let k = 0; k < 4; k++) {
+        const i = ((y * 2 + (k >> 1)) * sw + x * 2 + (k & 1)) * 4, wa = src[i + 3] + 0.5;
+        r += src[i] * wa; g += src[i + 1]; b += src[i + 2] * wa; a += wa;
+      }
+      dst[o] = r / a; dst[o + 1] = g / 4; dst[o + 2] = b / a; dst[o + 3] = a / 4 - 0.5;
+    }
+    const out = new Uint8Array(dst.length), tw = dw / tilesX, th = dh / tilesY;
+    level++;
+    if (round && level >= 2) {
+      const soft = Math.min(1, (level - 1) / 2);
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
+        if (((x / tw) | 0) + ((y / th) | 0) * tilesX >= round) continue;
+        const r = Math.hypot(((x % tw) + 0.5) / tw * 2 - 1, ((y % th) + 0.5) / th * 2 - 1);
+        const k = Math.min(1, Math.max(0, (1.02 - r) / 0.3));
+        dst[(y * dw + x) * 4 + 3] *= 1 - soft * (1 - k);
+      }
+    }
+    for (let i = 0; i < dst.length; i++) out[i] = Math.round(dst[i]);
+    for (let ty = 0; ty < tilesY; ty++) for (let tx = 0; tx < tilesX; tx++) {
+      const want = Math.min(0.8, target[ty * tilesX + tx] * (1 + grow * level));
+      let lo = 0.25, hi = 6;
+      for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2; if (share(dst, dw, tw, th, tx, ty, mid) < want) lo = mid; else hi = mid; }
+      for (let y = ty * th; y < (ty + 1) * th; y++) for (let x = tx * tw; x < (tx + 1) * tw; x++) {
+        const i = (y * dw + x) * 4 + 3;
+        out[i] = Math.min(255, Math.round(dst[i] * hi));
+      }
+    }
+    levels.push({ data: out, width: dw, height: dh });
+    src = dst; sw = dw; sh = dh;
+  }
+  return levels;
+}
+
 // Canvas pixels with zero coverage have no colour. Give them the mean colour of their tile so that
 // bilinear filtering and mip-mapping never pull black into the leaf edges.
-function finish(canvas, g, tilesX, tilesY, { anisotropy = 4 } = {}) {
+function finish(canvas, g, tilesX, tilesY, { anisotropy = 4, ...mips } = {}) {
   const w = canvas.width, h = canvas.height;
   const img = g.getImageData(0, 0, w, h);
   const d = img.data;
@@ -63,9 +124,10 @@ function finish(canvas, g, tilesX, tilesY, { anisotropy = 4 } = {}) {
   const out = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) out.set(d.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
   const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
+  tex.mipmaps = coverageMips(out, w, h, tilesX, tilesY, mips);
   tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = true;
+  tex.generateMipmaps = false;                        // uploaded above, one by one
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = anisotropy;
@@ -283,7 +345,11 @@ function paintHillCypress(g, t, rng) {
 function paintHillMaquis(g, t, rng) {
   // a low mound of scrub: several rounded bushes merged together
   const lobes = [];
-  for (let i = 0; i < 7; i++) lobes.push([0.14 + (i / 6) * 0.72 + (rng() - 0.5) * 0.06, 0.16 + rng() * 0.14, 0.1 + rng() * 0.09]);
+  // highest in the middle, tapering to low small bushes at both ends: a mound, not a hedge
+  for (let i = 0; i < 7; i++) {
+    const e = Math.abs(i - 3) / 3, k = 1 - e * e;
+    lobes.push([0.17 + (i / 6) * 0.66 + (rng() - 0.5) * 0.05, 0.07 + k * 0.13 + rng() * 0.07, (0.07 + rng() * 0.05) * (0.75 + 0.6 * k)]);
+  }
   paintCrownBlob(g, t, rng, (r) => {
     const p = lobes[(r() * lobes.length) | 0];
     const a = r() * Math.PI, d = Math.sqrt(r());
@@ -318,7 +384,7 @@ export function makeFoliageAtlas(size, seed) {
     const col = i % 4, row = (i / 4) | 0;
     inTile(g, col * ts, size - (row + 1) * ts, ts, ts, paint);
   });
-  return finish(canvas, g, 4, 4);
+  return finish(canvas, g, 4, 4, { round: 12 });
 }
 
 // ---- grass tufts ------------------------------------------------------------------------------------
@@ -409,7 +475,7 @@ export function makeGrassAtlas(tile, seed) {
   const [canvas, g] = newCanvas(tile * 4, tile);
   const rng = makeRng(seed);
   [paintMarram, paintMeadow, paintReeds, paintFlowers].forEach((paint, i) => inTile(g, i * tile, 0, tile, tile, (c, t) => paint(c, t, rng)));
-  return finish(canvas, g, 4, 1);
+  return finish(canvas, g, 4, 1, { grow: 0.16 });
 }
 
 // ---- palm frond ---------------------------------------------------------------------------------------
@@ -451,6 +517,6 @@ export function makeFrondTexture(w, h, seed) {
     c.fillStyle = px(0.8, 1, 1);
     c.beginPath(); c.moveTo(0.5 - tx * 5.5, 0); c.lineTo(0.5 - tx * 0.6, 0.985); c.lineTo(0.5 + tx * 0.6, 0.985); c.lineTo(0.5 + tx * 5.5, 0); c.closePath(); c.fill();
   });
-  const tex = finish(canvas, g, 1, 1, { anisotropy: 8 });
+  const tex = finish(canvas, g, 1, 1, { anisotropy: 8, grow: 0.14 });
   return tex;
 }

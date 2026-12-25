@@ -119,7 +119,9 @@ export function makeInteriorMaterial(ctx, tex, carUniforms) {
           vec3 r1 = cross(dpdy, N), r2 = cross(N, dpdx);
           float det = dot(dpdx, r1);
           vec3 g = sign(det) * (dhx * r1 + dhy * r2);
-          return normalize(abs(det) * N - scale * g);
+          vec3 n = abs(det) * N - scale * g;                   // det is 0 when the surface is smaller than a pixel
+          float l2 = dot(n, n);
+          return l2 > 1e-30 ? n * inversesqrt(l2) : N;
         }`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         vec3 lp = vLocalPos;
@@ -212,7 +214,7 @@ export function makeInteriorMaterial(ctx, tex, carUniforms) {
             E += led * (0.42 * max(dot(ln.xy, dn) * 0.72 + 0.28, 0.0) / max(r, 0.45));
             float c = dot(Rl.xy, dn);
             float al = c > 0.0 ? sqrt(min(c * c + Rl.z * Rl.z, 1.0)) : 0.0;
-            S += led * 6.0 * pow(al, shin) * clamp(0.012 / (alpha * r), 0.0, 1.0);
+            S += led * 6.0 * pow(max(al, 1e-4), shin) * clamp(0.012 / (alpha * r), 0.0, 1.0);
           }
           // daylight from the window bands (the cab has darker lining and gets less)
           vec3 warm = vec3(0.62, 0.42, 0.27), cool = vec3(0.20, 0.23, 0.31);

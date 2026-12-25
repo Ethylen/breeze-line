@@ -215,7 +215,7 @@ void main() {
   float r2 = dot(dz, dz) / var2;
   float D = exp(-0.11 * r2) / (BL_PI * var2 * (1.0 + r2) * (1.0 + r2));
   float hy2 = Hv.y * Hv.y;
-  float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(V, Hv), 0.0), 5.0);
+  float Fs = 0.02 + 0.98 * pow(1.0 - clamp(dot(V, Hv), 0.0, 1.0), 5.0);
   float alphaS = 0.05 + 0.15 * rip;
   float cv = max(V.y, 0.004), cl = BL_SUN_DIR.y;
   float G = 1.0 / (1.0 + ocLambda(cv / (alphaS * sqrt(1.0 - cv * cv))) + ocLambda(cl / (alphaS * sqrt(1.0 - cl * cl))));

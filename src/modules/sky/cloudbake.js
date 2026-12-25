@@ -227,6 +227,27 @@ void main() {
   gl_FragColor = o;
 }`;
 
+// ---- pass 1b: the light march samples at random, which leaves salt-and-pepper speckles where sun and shade
+// meet on a flank. Smooth the light terms over 5 x 5 texels, only between texels of similar opacity, so the
+// outline (alpha) stays exactly as it was.
+const DENOISE_FRAG = /* glsl */`
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+varying vec2 vUv;
+void main() {
+  vec4 c = texture2D(uSrc, vUv);
+  vec3 sum = vec3(0.0);
+  float w = 0.0;
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+    vec2 o = vec2(float(x), float(y));
+    vec4 s = texture2D(uSrc, vUv + o * uTexel);
+    float da = (s.a - c.a) * 6.0;
+    float k = exp(-dot(o, o) * 0.42 - da * da);
+    sum += s.rgb * k; w += k;
+  }
+  gl_FragColor = vec4(sum / w, c.a);
+}`;
+
 // ---- pass 2: high clouds + haze bands + contrail + crepuscular shadowing ---------------------
 const HIGH_FRAG = (GLSL) => /* glsl */`
 ${GLSL.common}
@@ -477,8 +498,11 @@ export async function bakeClouds(ctx, { width, height }) {
   await run(fullscreenPass(WEATHER_FRAG(GLSL), { uBlobs: { value: blobs }, uSunAz: { value: sunAz } }), weather, 1);
 
   // pass 1: cumulus
+  const noisy = makeTarget(width, height, THREE.RepeatWrapping);
+  await run(fullscreenPass(LOW_FRAG(GLSL), { uWeather: { value: weather.texture } }), noisy, 16);
   const low = makeTarget(width, height, THREE.RepeatWrapping);
-  await run(fullscreenPass(LOW_FRAG(GLSL), { uWeather: { value: weather.texture } }), low, 16);
+  await run(fullscreenPass(DENOISE_FRAG, { uSrc: { value: noisy.texture }, uTexel: { value: new THREE.Vector2(1 / width, 1 / height) } }), low, 1);
+  noisy.dispose();
 
   // pass 2: high clouds
   const high = makeTarget(width, height, THREE.RepeatWrapping);

@@ -9,6 +9,7 @@
 //   aAux   (vec2)  baked ambient occlusion 0..1, free parameter (pattern weight, variant, ...)
 //   uv     (vec2)  only meaningful for atlas decals / displays / brushed directions
 import * as THREE from 'three';
+import { repairNormals } from '../../core/normals.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const _v = new THREE.Vector3();
@@ -104,6 +105,7 @@ export class Mesher {
   }
 
   build() {
+    repairNormals(this.p, this.n, this.i);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));

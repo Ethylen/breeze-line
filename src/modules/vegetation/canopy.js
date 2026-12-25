@@ -48,7 +48,6 @@ void main() {
 const FRAG = (GLSL) => /* glsl */`
 ${fragPars(GLSL)}
 uniform sampler2D uAtlas;
-uniform vec2 uAtlasSize;
 varying vec3 vN;
 varying vec2 vUv;
 varying vec3 vTint;
@@ -56,7 +55,7 @@ varying vec3 vAccent;
 varying float vAo;
 void main() {
   vec4 tx = texture2D(uAtlas, vUv);
-  float a = vegCoverage(tx.a, vUv * uAtlasSize, 0.42);
+  float a = vegCoverage(tx.a);
   if (a < 0.12) discard;
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 N = normalize(vN);
@@ -311,7 +310,7 @@ export function createCanopy(ctx, shading, layout, wood, atlas) {
   g.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
   g.computeBoundingSphere(); g.computeBoundingBox();
 
-  const atlasUniforms = { uAtlas: { value: atlas }, uAtlasSize: { value: new THREE.Vector2(atlas.image.width, atlas.image.height) } };
+  const atlasUniforms = { uAtlas: { value: atlas } };
   const material = new THREE.ShaderMaterial({
     name: 'veg-canopy', uniforms: shading.litUniforms(atlasUniforms), lights: true, fog: false, side: THREE.DoubleSide, alphaToCoverage: true,
     vertexShader: VERT(GLSL), fragmentShader: FRAG(GLSL),

@@ -9,6 +9,7 @@
 //   aMat for the 'soft' bucket   = wind parameters (flexibility, phase, mode, extra)   - see materials.js
 //   aMat for the 'glow' bucket   = (sprite size, kind, 0, 0)
 import * as THREE from 'three';
+import { repairNormals } from '../../core/normals.js';
 
 /** Texture-array layers of the tiling surface library (see textures.js) and their real-world tile size (m). */
 export const L = {
@@ -446,6 +447,7 @@ export class Builder {
   geometry(name, { light = false } = {}) {
     const b = this.buckets.get(name);
     if (!b || !b.n) return null;
+    repairNormals(b.pos, b.nrm, b.idx);
     const g = new THREE.BufferGeometry();
     const lamp = light ? this.bakeLight(b) : null;
     if (light && this.occluders.length) {

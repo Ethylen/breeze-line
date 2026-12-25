@@ -4,7 +4,7 @@
 // reconstructed in the shader, so every tree has a sunlit and a shaded flank that agrees with the real sun.
 // Trees standing in the shadow of a ridge (terrain.sunVisibilityAt) lose their direct light.
 import * as THREE from 'three';
-import { lightFns, fragEnd } from './shading.js';
+import { lightFns, coverageFn, fragEnd } from './shading.js';
 
 const VERT = (GLSL) => /* glsl */`
 ${GLSL.common}
@@ -41,22 +41,16 @@ ${GLSL.common}
 #include <common>
 ${lightFns}
 uniform sampler2D uAtlas;
-uniform vec2 uAtlasSize;
 varying vec2 vUv;
 varying vec2 vCard;
 varying vec3 vRight;
 varying vec3 vFwd;
 varying vec4 vInfo;
 varying vec3 vWorldPos;
-float vegCoverage(float a, vec2 texelUV, float nearCut) {
-  vec2 dx = dFdx(texelUV), dy = dFdy(texelUV);
-  float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy)) + 1e-8);
-  float cut = mix(nearCut, 0.16, clamp(lod * 0.3, 0.0, 1.0));
-  return clamp((a - cut) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
-}
+${coverageFn}
 void main() {
   vec4 tx = texture2D(uAtlas, vUv);
-  float a = vegCoverage(tx.a, vUv * uAtlasSize, 0.4);
+  float a = vegCoverage(tx.a);
   if (a < 0.12) discard;
   float kind = vInfo.x, rnd = vInfo.y, dry = vInfo.z;
   // rounded crown normal: where is the crown's centre on the card? (pines carry it high, scrub low)
@@ -99,7 +93,7 @@ export function createForest(ctx, shading, trees, atlas) {
     name: 'veg-forest', fog: false, alphaToCoverage: true,
     uniforms: {
       uTime: shading.uniforms.uTime, uSunColor: shading.uniforms.uSunColor, uAmb: shading.uniforms.uAmb,
-      uAtlas: { value: atlas }, uAtlasSize: { value: new THREE.Vector2(atlas.image.width, atlas.image.height) },
+      uAtlas: { value: atlas },
     },
     vertexShader: VERT(GLSL), fragmentShader: FRAG(GLSL),
   });

@@ -48,5 +48,12 @@ export function installAtmosphere() {
 #ifdef USE_FOG
   gl_FragColor.rgb = blApplyFog( gl_FragColor.rgb, cameraPosition, vFogWorldPos );
 #endif
+{
+  // Last line of defence: a single NaN / infinite pixel would be spread into a black square by the bloom
+  // chain. Tested on the exponent bits, because compilers may optimise isnan() away.
+  uvec3 blBits = floatBitsToUint( gl_FragColor.rgb ) & uvec3( 0x7f800000u );
+  if ( any( equal( blBits, uvec3( 0x7f800000u ) ) ) ) gl_FragColor.rgb = vec3( 0.0 );
+  gl_FragColor.rgb = min( gl_FragColor.rgb, vec3( 32000.0 ) );     // stay inside half-float range
+}
 ${originalToneMapping}`;
 }

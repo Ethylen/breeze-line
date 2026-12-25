@@ -58,17 +58,13 @@ void main() {
 const FRAG = (GLSL) => /* glsl */`
 ${fragPars(GLSL)}
 uniform sampler2D uAtlas;
-uniform vec2 uAtlasSize;
 varying vec3 vN;
 varying vec2 vUv;
 varying vec3 vTint;
 varying float vT;
 void main() {
   vec4 tx = texture2D(uAtlas, vUv);
-  // unlike bushy foliage a frond must thin out with distance, not fill in: keep the cut-off high
-  vec2 tuv = vUv * uAtlasSize;
-  float lod = 0.5 * log2(max(dot(dFdx(tuv), dFdx(tuv)), dot(dFdy(tuv), dFdy(tuv))) + 1e-8);
-  float a = clamp((tx.a - mix(0.42, 0.30, clamp(lod * 0.3, 0.0, 1.0))) / max(fwidth(tx.a), 1e-4) + 0.5, 0.0, 1.0);
+  float a = vegCoverage(tx.a);
   if (a < 0.12) discard;
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 N = normalize(vN);
@@ -209,7 +205,7 @@ export function createPalms(ctx, shading, palms, wood, frondTex) {
   g.setIndex(new THREE.Uint32BufferAttribute(F.idx, 1));
   g.computeBoundingSphere(); g.computeBoundingBox();
 
-  const atlasUniforms = { uAtlas: { value: frondTex }, uAtlasSize: { value: new THREE.Vector2(frondTex.image.width, frondTex.image.height) } };
+  const atlasUniforms = { uAtlas: { value: frondTex } };
   const material = new THREE.ShaderMaterial({
     name: 'veg-fronds', uniforms: shading.litUniforms(atlasUniforms), lights: true, fog: false, side: THREE.DoubleSide, alphaToCoverage: true,
     vertexShader: VERT(GLSL), fragmentShader: FRAG(GLSL),

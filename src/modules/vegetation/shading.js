@@ -11,6 +11,7 @@
 //     MeshStandardMaterial receives from scene.environment + the hemisphere light,
 //   - aerial perspective via blApplyFog, tone mapping / colour space via three's chunks.
 import * as THREE from 'three';
+import { ALPHA_CUT } from './atlas.js';
 
 /**
  * Integrate the analytic sky into six cosine-weighted irradiance colours (+X,-X,+Y,-Y,+Z,-Z).
@@ -143,6 +144,15 @@ vec3 vegSun(vec3 N, vec3 V, float trans, float wrap) {
 #endif
 `;
 
+export const coverageFn = /* glsl */`
+// coverage from the mip-mapped alpha channel. The mip chain keeps the covered share of each tile constant
+// (atlas.js, coverageMips), so one cut-off holds at every distance; the edge is sharpened to about one pixel
+// so that alpha-to-coverage (MSAA) antialiases it and a plain alpha test stays crisp.
+float vegCoverage(float a) {
+  return clamp((a - ${ALPHA_CUT.toFixed(3)}) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
+}
+`;
+
 // ---- GLSL -------------------------------------------------------------------------------------------
 /** Vertex-stage declarations: shared library, time, shadow coordinates. Requires `worldPosition`/`mvPosition` in main. */
 export const vertPars = (GLSL) => /* glsl */`
@@ -178,16 +188,7 @@ ${GLSL.common}
 varying vec3 vWorldPos;
 ${lightFns}
 
-// coverage from a mip-mapped alpha channel. The cut-off drops with distance so thin leaflets and needles do
-// not dissolve when the texture is minified; the edge is sharpened to about one pixel so that
-// alpha-to-coverage (MSAA) antialiases it and a plain alpha test stays crisp.
-float vegCoverage(float a, vec2 texelUV, float nearCut) {
-  vec2 dx = dFdx(texelUV), dy = dFdy(texelUV);
-  float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy)) + 1e-8);
-  float cut = mix(nearCut, 0.14, clamp(lod * 0.28, 0.0, 1.0));
-  return clamp((a - cut) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
-}
-
+${coverageFn}
 `;
 
 /** Contract epilogue: paste after `gl_FragColor = vec4(colour, alpha);` */

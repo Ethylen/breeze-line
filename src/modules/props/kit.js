@@ -272,7 +272,9 @@ export function makeSurfaceMaterial(ctx, { cloth = false, dyn = false, dynUnifor
           vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
           float det = dot(sx, r1);
           vec3 grad = sign(det) * (dFdx(prHgt) * r1 + dFdy(prHgt) * r2);
-          normal = normalize(abs(det) * normal - grad * 1.0);
+          vec3 bumped = abs(det) * normal - grad;                // det is 0 when the surface is smaller than a pixel
+          float bumpLen2 = dot(bumped, bumped);
+          if (bumpLen2 > 1e-30) normal = bumped * inversesqrt(bumpLen2);
         }`)
       .replace('#include <emissivemap_fragment>', /* glsl */`#include <emissivemap_fragment>
         totalEmissiveRadiance += vColor.rgb * vFx.x * prEmis;

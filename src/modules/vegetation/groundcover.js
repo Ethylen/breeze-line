@@ -271,7 +271,6 @@ const CARD_FRAG = (GLSL) => /* glsl */`
 ${fragPars(GLSL)}
 ${lightFns}
 uniform sampler2D uAtlas;
-uniform vec2 uAtlasSize;
 varying vec2 vUv;
 varying vec3 vTint;
 varying vec3 vAccent;
@@ -280,7 +279,7 @@ varying vec3 vLightA;
 varying float vAO;
 void main() {
   vec4 tx = texture2D(uAtlas, vUv);
-  float a = vegCoverage(tx.a, vUv * uAtlasSize, 0.42);
+  float a = vegCoverage(tx.a);
   if (a < 0.12) discard;
   vec3 albedo = mix(vTint, vAccent, tx.g) * (0.42 + 0.95 * tx.r);
   float ao = vAO * mix(0.5, 1.0, tx.b);
@@ -327,7 +326,6 @@ export function createGroundCover(ctx, shading, mask, grassAtlas) {
       });
     } else {
       uniforms.uAtlas = { value: grassAtlas };
-      uniforms.uAtlasSize = { value: new THREE.Vector2(grassAtlas.image.width, grassAtlas.image.height) };
       uniforms.uSize = { value: new THREE.Vector2(ring.size[0], ring.size[1]) };
       material = new THREE.ShaderMaterial({
         name: 'veg-' + ring.name, uniforms, lights: true, fog: false, side: THREE.DoubleSide, alphaToCoverage: true,
